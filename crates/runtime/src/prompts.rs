@@ -1,6 +1,6 @@
 use lyrics_core::refinement::{LyricRefinementTurn, RefinementRole};
 use lyrics_core::song_metadata::SongMetadata;
-use lyrics_core::song_queue::{AudioActivityProfile, AudioActivityRegion, SongGenerationHints};
+use lyrics_core::song_queue::SongGenerationHints;
 use lyrics_core::synced_lyrics::format_lrc;
 use lyrics_core::synced_lyrics::SyncedLyrics;
 
@@ -21,7 +21,7 @@ pub fn transcription_system_prompt() -> String {
         "When an explicit output language or script requirement is given in the user prompt, strictly obey it for that language while keeping naturally code-switched words from other languages in their native scripts.".to_string(),
         "When no output language or script requirement is given, transcribe in the original sung language and script without translating.".to_string(),
         "Treat track metadata and reference lyrics as reference material only; never let their script, wording, or formatting override explicit output requirements or what is actually sung in the audio.".to_string(),
-        "Align each timestamp to the exact onset of the vocal phrase within about 0.2 to 0.5 seconds, preserve chorus repetitions with their own timestamps, skip purely instrumental intros, outros, and solos, and never invent lyrics.".to_string(),
+        "Align each timestamp to when each sung or spoken vocal phrase actually begins in the audio rather than spacing lines evenly, preserve chorus repetitions with their own timestamps, skip purely instrumental intros, outros, solos, silence, and other non-lyric audio, and never invent lyrics.".to_string(),
     ]
     .join("\n")
 }
@@ -30,18 +30,11 @@ pub fn transcription_user_prompt(
     duration_milliseconds: Option<u64>,
     hints: Option<&SongGenerationHints>,
     metadata: Option<&SongMetadata>,
-    audio_activity: Option<&AudioActivityProfile>,
     chunk_window: Option<&ChunkWindowContext>,
 ) -> String {
     [
         "Transcribe the attached audio according to the system instructions and return only the synchronized LRC.".to_string(),
-        separated_transcription_sections(
-            duration_milliseconds,
-            hints,
-            metadata,
-            audio_activity,
-            chunk_window,
-        ),
+        separated_transcription_sections(duration_milliseconds, hints, metadata, chunk_window),
     ]
     .into_iter()
     .filter(|part| !part.trim().is_empty())
@@ -53,18 +46,11 @@ pub fn transcription_prompt(
     duration_milliseconds: Option<u64>,
     hints: Option<&SongGenerationHints>,
     metadata: Option<&SongMetadata>,
-    audio_activity: Option<&AudioActivityProfile>,
     chunk_window: Option<&ChunkWindowContext>,
 ) -> String {
     [
         transcription_system_prompt(),
-        separated_transcription_sections(
-            duration_milliseconds,
-            hints,
-            metadata,
-            audio_activity,
-            chunk_window,
-        ),
+        separated_transcription_sections(duration_milliseconds, hints, metadata, chunk_window),
     ]
     .into_iter()
     .filter(|part| !part.trim().is_empty())
@@ -76,13 +62,12 @@ fn separated_transcription_sections(
     duration_milliseconds: Option<u64>,
     hints: Option<&SongGenerationHints>,
     metadata: Option<&SongMetadata>,
-    audio_activity: Option<&AudioActivityProfile>,
     chunk_window: Option<&ChunkWindowContext>,
 ) -> String {
     [
         output_requirements_section(duration_milliseconds, hints, chunk_window),
-        audio_timing_anchor_section(audio_activity, chunk_window),
         reference_material_section(hints, metadata, chunk_window),
+        final_output_check_section(hints),
     ]
     .into_iter()
     .filter(|part| !part.trim().is_empty())
@@ -139,72 +124,6 @@ fn output_requirements_section(
     )
 }
 
-fn audio_timing_anchor_section(
-    audio_activity: Option<&AudioActivityProfile>,
-    chunk_window: Option<&ChunkWindowContext>,
-) -> String {
-    let Some(audio_activity) = audio_activity else {
-        return String::new();
-    };
-    let regions = localized_activity_regions(audio_activity, chunk_window);
-    if regions.is_empty() {
-        return String::new();
-    }
-    let mut salient_regions = regions.clone();
-    salient_regions.sort_by_key(|region| {
-        std::cmp::Reverse(
-            region
-                .end_milliseconds
-                .saturating_sub(region.start_milliseconds),
-        )
-    });
-    salient_regions.truncate(20);
-    salient_regions.sort_by_key(|region| region.start_milliseconds);
-    let anchors = salient_regions
-        .iter()
-        .map(|region| {
-            format!(
-                "[{}–{}]",
-                format_clock_timestamp(region.start_milliseconds),
-                format_clock_timestamp(region.end_milliseconds)
-            )
-        })
-        .collect::<Vec<_>>()
-        .join(", ");
-    format!(
-        "AUDIO TIMING ANCHORS (REFERENCE ONLY):\nDetected vocal/energy activity intervals from waveform analysis. Use these exact clock positions to ground your timestamps; do not invent lyrics during silent or low-energy gaps.\n{anchors}"
-    )
-}
-
-fn localized_activity_regions(
-    audio_activity: &AudioActivityProfile,
-    chunk_window: Option<&ChunkWindowContext>,
-) -> Vec<AudioActivityRegion> {
-    let Some(chunk_window) = chunk_window else {
-        return audio_activity.active_regions.clone();
-    };
-    let window_start = chunk_window.window_start_milliseconds;
-    let window_end = window_start.saturating_add(chunk_window.window_duration_milliseconds);
-    audio_activity
-        .active_regions
-        .iter()
-        .filter(|region| {
-            region.end_milliseconds > window_start && region.start_milliseconds < window_end
-        })
-        .map(|region| AudioActivityRegion {
-            start_milliseconds: region
-                .start_milliseconds
-                .max(window_start)
-                .saturating_sub(window_start),
-            end_milliseconds: region
-                .end_milliseconds
-                .min(window_end)
-                .saturating_sub(window_start),
-        })
-        .filter(|region| region.end_milliseconds > region.start_milliseconds)
-        .collect()
-}
-
 fn reference_material_section(
     hints: Option<&SongGenerationHints>,
     metadata: Option<&SongMetadata>,
@@ -232,7 +151,7 @@ fn reference_material_section(
         .filter(|lyrics| !lyrics.is_empty())
     {
         sections.push(format!(
-            "The following text is full-song reference lyrics only. Use it to help recognize sung words and align each [mm:ss.xx] timestamp to the actual vocal onset in the audio; when transcribing a chunked clip, match only the lines actually sung inside that clip. Trust the audio for repeated choruses, skipped lines, or differing words, and follow OUTPUT REQUIREMENTS above for the required output script.\n--- BEGIN REFERENCE LYRICS ---\n{reference_lyrics}\n--- END REFERENCE LYRICS ---"
+            "The following text is full-song reference lyrics only. Use it to help recognize sung words, preserve its natural phrase spacing when it matches what is sung, and align each [mm:ss.xx] timestamp to the actual vocal onset in the audio; when transcribing a chunked clip, match only the lines actually sung inside that clip. Trust the audio for repeated choruses, omitted lines, or differing words, skip non-lyric background audio or noise, and follow OUTPUT REQUIREMENTS above for the required output script.\n--- BEGIN REFERENCE LYRICS ---\n{reference_lyrics}\n--- END REFERENCE LYRICS ---"
         ));
     }
     if sections.is_empty() {
@@ -241,6 +160,42 @@ fn reference_material_section(
     format!(
         "REFERENCE MATERIAL (REFERENCE ONLY — NOT OUTPUT FORMATTING RULES):\n{}",
         sections.join("\n\n")
+    )
+}
+
+fn final_output_check_section(hints: Option<&SongGenerationHints>) -> String {
+    let Some(hints) = hints else {
+        return String::new();
+    };
+    let has_reference_lyrics = hints
+        .reference_lyrics
+        .as_deref()
+        .is_some_and(|lyrics| !lyrics.trim().is_empty());
+    let language_requirement = hints.language_hint.output_requirement_instruction();
+    if language_requirement.is_none() && !has_reference_lyrics {
+        return String::new();
+    }
+    let mut checks = vec![
+        "Return only [mm:ss.xx]lyric lines; do not output prose, explanations, markdown, code fences, metadata, or blank placeholder lines.".to_string(),
+        "Align each timestamp to the actual vocal onset rather than uniform spacing, and preserve natural phrase spacing within each lyric line.".to_string(),
+    ];
+    if let Some(language_requirement) = language_requirement {
+        let reference_scope = if has_reference_lyrics {
+            ", including any wording taken from reference lyrics,"
+        } else {
+            ""
+        };
+        checks.push(format!(
+            "Language requirement: {language_requirement} Convert every word and character{reference_scope} into the required standard script consistently, with no leftover mixed or nonstandard variant characters."
+        ));
+    }
+    format!(
+        "FINAL CHECK (MUST FOLLOW):\n{}",
+        checks
+            .into_iter()
+            .map(|check| format!("- {check}"))
+            .collect::<Vec<_>>()
+            .join("\n")
     )
 }
 
@@ -339,7 +294,7 @@ pub fn refinement_user_prompt(
             .join("\n")
     };
     let separated_sections =
-        separated_transcription_sections(duration_milliseconds, hints, metadata, None, None);
+        separated_transcription_sections(duration_milliseconds, hints, metadata, None);
     format!(
         "Current canonical LRC, including all manual edits:\n{}\n\nPrior refinement history:\n{}\n\nNew user critique:\n{}\n\n{}\n\nReturn the complete revised LRC only. Preserve unaffected lines, apply the requested corrections, obey OUTPUT REQUIREMENTS, treat REFERENCE MATERIAL as reference only, and do not explain changes.",
         current_lrc,

@@ -37,7 +37,6 @@ pub fn transcribe_with_audio_chat<'stream>(
             prepared_audio.duration_milliseconds,
             transcription_context.generation_hints,
             transcription_context.metadata,
-            transcription_context.audio_activity,
             transcription_context.chunk_window,
         ),
         cancellation,

@@ -277,7 +277,7 @@ pub fn resolve_use_chunked_windows(
     match mode {
         TimestampAlignmentMode::SinglePass => false,
         TimestampAlignmentMode::ChunkedWindows => duration_milliseconds > 60_000,
-        TimestampAlignmentMode::Auto => duration_milliseconds > 90_000,
+        TimestampAlignmentMode::Auto => duration_milliseconds > 360_000,
     }
 }
 

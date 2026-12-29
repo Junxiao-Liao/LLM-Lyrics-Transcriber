@@ -293,28 +293,45 @@ fn process_generation_job(
             message: "Preparing audio".to_string(),
         },
     );
-    let decoded_audio = if matches!(
-        profile.protocol,
-        lyrics_core::api_provider::AudioApiProtocol::OpenAiCompatibleTranscription
-    ) {
-        None
-    } else {
-        decode_audio_to_mono_samples(&job.item.source_path, 16_000).ok()
-    };
-    let audio_activity = decoded_audio
-        .as_ref()
-        .map(|decoded| analyze_mono_audio_activity(&decoded.samples, decoded.sample_rate_hz));
-    let track_duration_milliseconds = decoded_audio
+    let inspected_duration_milliseconds =
+        lyrics_audio::audio_inspection::inspect_audio(&job.item.source_path)
+            .ok()
+            .and_then(|inspection| inspection.metadata.duration_milliseconds)
+            .or(job.item.metadata.duration_milliseconds)
+            .filter(|duration| *duration > 0);
+    let snap_to_onsets = job.item.generation_hints.snap_timestamps_to_onsets;
+    let mut decoded_audio = (inspected_duration_milliseconds.is_none() || snap_to_onsets)
+        .then(|| decode_audio_to_mono_samples(&job.item.source_path, 16_000).ok())
+        .flatten();
+    let mut track_duration_milliseconds = decoded_audio
         .as_ref()
         .map(|decoded| decoded.duration_milliseconds())
-        .or(job.item.metadata.duration_milliseconds)
+        .or(inspected_duration_milliseconds)
         .unwrap_or(0);
-    let use_chunked_windows = decoded_audio.is_some()
-        && resolve_use_chunked_windows(
-            job.item.generation_hints.timestamp_alignment_mode,
-            profile.protocol,
-            track_duration_milliseconds,
-        );
+    let mut use_chunked_windows = resolve_use_chunked_windows(
+        job.item.generation_hints.timestamp_alignment_mode,
+        profile.protocol,
+        track_duration_milliseconds,
+    );
+    if use_chunked_windows && decoded_audio.is_none() {
+        decoded_audio = decode_audio_to_mono_samples(&job.item.source_path, 16_000).ok();
+        if let Some(decoded) = decoded_audio.as_ref() {
+            track_duration_milliseconds = decoded.duration_milliseconds();
+        }
+        use_chunked_windows = decoded_audio.is_some()
+            && resolve_use_chunked_windows(
+                job.item.generation_hints.timestamp_alignment_mode,
+                profile.protocol,
+                track_duration_milliseconds,
+            );
+    }
+    let audio_activity = (use_chunked_windows || snap_to_onsets)
+        .then(|| {
+            decoded_audio.as_ref().map(|decoded| {
+                analyze_mono_audio_activity(&decoded.samples, decoded.sample_rate_hz)
+            })
+        })
+        .flatten();
     let windows = if use_chunked_windows {
         let audio_activity = audio_activity
             .as_ref()
@@ -365,16 +382,12 @@ fn process_generation_job(
             let decoded_audio = decoded_audio
                 .as_ref()
                 .expect("chunking requires decoded audio");
-            let audio_activity = audio_activity
-                .as_ref()
-                .expect("chunking requires audio activity analysis");
             transcribe_audio_in_chunks(
                 profile,
                 api_key,
                 ChunkedTranscriptionInput {
                     decoded_audio,
                     windows: &windows,
-                    audio_activity,
                 },
                 TranscriptionContext {
                     generation_hints: Some(&job.item.generation_hints),
@@ -395,7 +408,6 @@ fn process_generation_job(
                 TranscriptionContext {
                     generation_hints: Some(&job.item.generation_hints),
                     metadata: Some(&job.item.metadata),
-                    audio_activity: audio_activity.as_ref(),
                     chunk_window: None,
                 },
                 Some(job.cancellation.as_ref()),

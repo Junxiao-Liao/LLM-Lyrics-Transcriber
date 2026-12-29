@@ -1,5 +1,5 @@
 use anyhow::{bail, Context, Result};
-use hound::{SampleFormat, WavSpec, WavWriter};
+use hound::{SampleFormat, WavReader, WavSpec, WavWriter};
 use lyrics_core::api_provider::AudioApiProtocol;
 use rubato::audioadapter_buffers::owned::InterleavedOwned;
 use rubato::{Fft, FixedSync, Indexing, Resampler};
@@ -57,11 +57,7 @@ pub fn prepare_audio_for_upload(
         .and_then(|extension| extension.to_str())
         .map(|extension| extension.to_ascii_lowercase())
         .unwrap_or_default();
-    let gemini_file_upload_supports_large_source =
-        matches!(protocol, AudioApiProtocol::GoogleGeminiNative);
-    if (source_size <= inline_limit || gemini_file_upload_supports_large_source)
-        && protocol_supports_extension(protocol, &extension)
-    {
+    if should_pass_through_original(protocol, &extension, source_size, inline_limit, source_path) {
         let bytes = std::fs::read(source_path)
             .with_context(|| format!("failed to read audio file {}", source_path.display()))?;
         let inspection = crate::audio_inspection::inspect_audio(source_path).ok();
@@ -84,6 +80,49 @@ pub fn prepare_audio_for_upload(
         });
     }
     transcode_for_upload(source_path, protocol, inline_limit, temp_audio_dir)
+}
+
+fn should_pass_through_original(
+    protocol: AudioApiProtocol,
+    extension: &str,
+    source_size: usize,
+    inline_limit: usize,
+    source_path: &Path,
+) -> bool {
+    if !protocol_supports_extension(protocol, extension) {
+        return false;
+    }
+    match protocol {
+        AudioApiProtocol::OpenAiCompatibleTranscription => source_size <= inline_limit,
+        AudioApiProtocol::OpenAiCompatibleChatAudio => {
+            source_size <= inline_limit && is_clean_16khz_mono_pcm_wav(source_path)
+        }
+        AudioApiProtocol::GoogleGeminiNative => {
+            source_size > inline_limit
+                || (source_size <= inline_limit && is_clean_16khz_mono_pcm_wav(source_path))
+        }
+    }
+}
+
+fn is_clean_16khz_mono_pcm_wav(source_path: &Path) -> bool {
+    if source_path
+        .extension()
+        .and_then(|extension| extension.to_str())
+        .map(|extension| extension.to_ascii_lowercase())
+        .as_deref()
+        != Some("wav")
+    {
+        return false;
+    }
+    WavReader::open(source_path)
+        .map(|reader| {
+            let spec = reader.spec();
+            spec.channels == 1
+                && spec.sample_rate == 16_000
+                && spec.bits_per_sample == 16
+                && matches!(spec.sample_format, SampleFormat::Int)
+        })
+        .unwrap_or(false)
 }
 
 fn transcode_for_upload(

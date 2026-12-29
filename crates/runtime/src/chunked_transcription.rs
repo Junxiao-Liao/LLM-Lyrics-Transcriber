@@ -7,7 +7,6 @@ use anyhow::{bail, Result};
 use lyrics_audio::audio_chunking::{slice_audio_chunk_to_prepared_audio, AudioChunkWindow};
 use lyrics_audio::audio_preparation::DecodedMonoAudio;
 use lyrics_core::api_provider::ApiProviderProfile;
-use lyrics_core::song_queue::AudioActivityProfile;
 use lyrics_core::synced_lyrics::{format_lrc, SyncedLyricLine, SyncedLyrics};
 use std::collections::HashMap;
 use std::sync::atomic::AtomicBool;
@@ -17,7 +16,6 @@ use crate::api_keys::ResolvedApiKey;
 pub struct ChunkedTranscriptionInput<'a> {
     pub decoded_audio: &'a DecodedMonoAudio,
     pub windows: &'a [AudioChunkWindow],
-    pub audio_activity: &'a AudioActivityProfile,
 }
 
 #[derive(Debug, Clone)]
@@ -79,7 +77,6 @@ pub fn transcribe_audio_in_chunks<'stream>(
                 api_key,
                 &prepared_chunk,
                 TranscriptionContext {
-                    audio_activity: Some(input.audio_activity),
                     chunk_window: Some(&chunk_window),
                     ..transcription_context
                 },

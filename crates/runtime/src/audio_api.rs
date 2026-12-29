@@ -6,9 +6,7 @@ use lyrics_audio::audio_preparation::PreparedAudio;
 use lyrics_core::api_provider::{ApiProviderProfile, AudioApiProtocol};
 use lyrics_core::refinement::LyricRefinementTurn;
 use lyrics_core::song_metadata::SongMetadata;
-use lyrics_core::song_queue::{
-    AudioActivityProfile, GenerationTranscriptBlockKind, SongGenerationHints,
-};
+use lyrics_core::song_queue::{GenerationTranscriptBlockKind, SongGenerationHints};
 use lyrics_core::synced_lyrics::SyncedLyrics;
 use std::sync::atomic::AtomicBool;
 
@@ -33,7 +31,6 @@ pub enum StreamEvent<'a> {
 pub struct TranscriptionContext<'a> {
     pub generation_hints: Option<&'a SongGenerationHints>,
     pub metadata: Option<&'a SongMetadata>,
-    pub audio_activity: Option<&'a AudioActivityProfile>,
     pub chunk_window: Option<&'a ChunkWindowContext>,
 }
 
