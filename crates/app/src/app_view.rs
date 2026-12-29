@@ -742,6 +742,11 @@ impl LyricsGeneratorApp {
                 || endpoint_allows_missing_api_key(&profile.base_url))
     }
 
+    pub(crate) fn active_profile_ready_for_generation(&self, cx: &gpui::App) -> bool {
+        self.active_profile()
+            .is_some_and(|profile| self.profile_ready_for_generation(&profile, cx))
+    }
+
     pub(crate) fn log_runtime_error(&self, message: impl AsRef<str>, cx: &gpui::App) {
         let redacted_message =
             redact_application_log_message(message.as_ref(), &self.application_log_secrets(cx));

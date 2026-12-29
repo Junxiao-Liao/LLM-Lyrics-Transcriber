@@ -159,6 +159,7 @@ impl LyricsGeneratorApp {
                         element.child(
                             div()
                                 .flex()
+                                .flex_wrap()
                                 .items_center()
                                 .gap_2()
                                 .child(chip_with_handler(
@@ -232,12 +233,13 @@ impl LyricsGeneratorApp {
                     .child(
                         div()
                             .flex()
+                            .flex_wrap()
                             .items_end()
                             .gap_2()
                             .child(
                                 div()
                                     .flex_1()
-                                    .min_w_0()
+                                    .min_w(px(220.0 * theme.font_scale.clamp(0.9, 1.25)))
                                     .flex()
                                     .flex_col()
                                     .gap_2()
@@ -346,6 +348,7 @@ impl LyricsGeneratorApp {
                     .child(
                         div()
                             .flex()
+                            .flex_wrap()
                             .items_center()
                             .gap_2()
                             .child(button_with_handler(
@@ -493,6 +496,7 @@ impl LyricsGeneratorApp {
             .child(
                 div()
                     .flex()
+                    .flex_wrap()
                     .items_center()
                     .gap_2()
                     .child(section_title(theme, self.text("songs-to-export")))
@@ -545,6 +549,7 @@ impl LyricsGeneratorApp {
             .border_color(theme.border_subtle)
             .bg(theme.panel)
             .flex()
+            .flex_wrap()
             .items_center()
             .gap_3()
             .child(caption_text(

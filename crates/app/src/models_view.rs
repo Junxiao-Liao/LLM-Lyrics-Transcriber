@@ -26,6 +26,7 @@ impl LyricsGeneratorApp {
             .child(
                 div()
                     .flex()
+                    .flex_wrap()
                     .items_center()
                     .gap_3()
                     .child(view_title(theme, self.text("models-api")))
@@ -42,22 +43,17 @@ impl LyricsGeneratorApp {
                         cx.listener(|this, _, _, cx| this.save_profile_and_test(cx)),
                     )),
             )
-            .when(
-                !self
-                    .active_profile()
-                    .is_some_and(|profile| self.profile_ready_for_generation(&profile, cx)),
-                |element| {
-                    element.child(
-                        div()
-                            .p_3()
-                            .rounded(px(8.0))
-                            .border_1()
-                            .border_color(theme.accent_primary)
-                            .bg(theme.accent_subtle)
-                            .child(body_text(theme, self.text("config-needed-banner"))),
-                    )
-                },
-            )
+            .when(!self.active_profile_ready_for_generation(cx), |element| {
+                element.child(
+                    div()
+                        .p_3()
+                        .rounded(px(8.0))
+                        .border_1()
+                        .border_color(theme.accent_primary)
+                        .bg(theme.accent_subtle)
+                        .child(body_text(theme, self.text("config-needed-banner"))),
+                )
+            })
             .when_some(self.settings_warning.clone(), |element, warning| {
                 element.child(
                     div()
@@ -102,6 +98,7 @@ impl LyricsGeneratorApp {
                         theme.panel
                     })
                     .flex()
+                    .flex_wrap()
                     .items_center()
                     .gap_3()
                     .cursor_pointer()
@@ -224,6 +221,7 @@ impl LyricsGeneratorApp {
                     .child(
                         div()
                             .flex()
+                            .flex_wrap()
                             .items_center()
                             .gap_2()
                             .child(div().flex_1().min_w_0().child(self.api_key_input.clone()))
@@ -247,6 +245,7 @@ impl LyricsGeneratorApp {
                     .child(
                         div()
                             .flex()
+                            .flex_wrap()
                             .items_center()
                             .gap_2()
                             .child(chip_with_handler(
@@ -381,6 +380,7 @@ impl LyricsGeneratorApp {
                         .border_color(theme.border_subtle)
                         .bg(theme.panel)
                         .flex()
+                        .flex_wrap()
                         .items_center()
                         .gap_3()
                         .child(

@@ -34,6 +34,7 @@ impl LyricsGeneratorApp {
                     .border_color(theme.border_subtle)
                     .bg(theme.panel)
                     .flex()
+                    .flex_wrap()
                     .items_center()
                     .gap_3()
                     .child(
@@ -81,11 +82,8 @@ impl LyricsGeneratorApp {
                         div()
                             .id("import-dropzone")
                             .m_4()
-                            .min_h(px(theme.scaled_control_height(if compact {
-                                132.0
-                            } else {
-                                280.0
-                            })))
+                            .min_h(px(if compact { 132.0 } else { 280.0 }
+                                * theme.font_scale.clamp(0.85, 1.25)))
                             .flex_shrink(0.0)
                             .flex()
                             .flex_col()
@@ -167,6 +165,7 @@ impl LyricsGeneratorApp {
                     .border_color(theme.border_subtle)
                     .bg(theme.panel)
                     .flex()
+                    .flex_wrap()
                     .items_center()
                     .gap_3()
                     .child(caption_text(

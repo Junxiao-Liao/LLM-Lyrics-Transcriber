@@ -148,6 +148,7 @@ impl LyricsGeneratorApp {
             .px_4()
             .py_2()
             .flex()
+            .flex_wrap()
             .items_center()
             .gap_2()
             .border_b_1()
@@ -305,7 +306,7 @@ impl LyricsGeneratorApp {
                     .gap_2()
                     .child(
                         div()
-                            .w(px(112.0 * theme.font_scale.clamp(0.85, 1.25)))
+                            .w(px(150.0 * theme.font_scale.clamp(0.9, 1.8)))
                             .child(self.custom_offset_input.clone()),
                     )
                     .child(button_with_handler(
@@ -331,40 +332,48 @@ impl LyricsGeneratorApp {
             .child(
                 div()
                     .flex()
+                    .flex_wrap()
                     .items_center()
                     .gap_3()
                     .child(
                         div()
                             .flex_1()
-                            .min_w_0()
-                            .h(px(24.0))
+                            .min_w(px(180.0))
+                            .h(px(theme.scaled_control_height(24.0)))
                             .flex()
                             .items_center()
                             .child(self.playback_seek_bar(theme, cx, duration, fraction)),
                     )
-                    .child(button_with_handler(
-                        theme,
-                        if self.playback_volume > 0.0 {
-                            self.text("mute")
-                        } else {
-                            self.text("unmute")
-                        },
-                        ButtonTone::Ghost,
-                        song_selected,
-                        cx.listener(|this, _, _, cx| this.toggle_playback_mute(cx)),
-                    ))
                     .child(
                         div()
-                            .w(px(96.0))
-                            .h(px(24.0))
                             .flex()
+                            .flex_wrap()
                             .items_center()
-                            .child(self.playback_volume_bar(theme, cx)),
-                    )
-                    .child(monospace_caption(
-                        theme,
-                        format!("{:.0}%", self.playback_volume * 100.0),
-                    )),
+                            .gap_2()
+                            .child(button_with_handler(
+                                theme,
+                                if self.playback_volume > 0.0 {
+                                    self.text("mute")
+                                } else {
+                                    self.text("unmute")
+                                },
+                                ButtonTone::Ghost,
+                                song_selected,
+                                cx.listener(|this, _, _, cx| this.toggle_playback_mute(cx)),
+                            ))
+                            .child(
+                                div()
+                                    .w(px(96.0 * theme.font_scale.clamp(0.9, 1.25)))
+                                    .h(px(theme.scaled_control_height(24.0)))
+                                    .flex()
+                                    .items_center()
+                                    .child(self.playback_volume_bar(theme, cx)),
+                            )
+                            .child(monospace_caption(
+                                theme,
+                                format!("{:.0}%", self.playback_volume * 100.0),
+                            )),
+                    ),
             )
             .into_any_element()
     }
@@ -437,7 +446,7 @@ impl LyricsGeneratorApp {
                 });
             },
         )
-        .h(px(10.0))
+        .h(px(theme.scaled_control_height(10.0)))
         .w_full()
         .cursor(gpui::CursorStyle::PointingHand)
         .into_any_element()
@@ -509,7 +518,7 @@ impl LyricsGeneratorApp {
                 });
             },
         )
-        .h(px(8.0))
+        .h(px(theme.scaled_control_height(8.0)))
         .w_full()
         .cursor(gpui::CursorStyle::PointingHand)
         .into_any_element()
@@ -573,7 +582,7 @@ impl LyricsGeneratorApp {
                 element.child(
                     div()
                         .id("lyrics-validation-scroll")
-                        .max_h(px(120.0))
+                        .max_h(px(theme.scaled_control_height(120.0)))
                         .overflow_y_scroll()
                         .p_3()
                         .border_t_1()
@@ -719,7 +728,11 @@ impl LyricsGeneratorApp {
                         .flex()
                         .flex_wrap()
                         .gap_2()
-                        .child(div().w(px(116.0)).child(self.lyric_timestamp_input.clone()))
+                        .child(
+                            div()
+                                .w(px(116.0 * theme.font_scale.clamp(0.9, 1.5)))
+                                .child(self.lyric_timestamp_input.clone()),
+                        )
                         .child(
                             div()
                                 .flex_1()
@@ -858,6 +871,7 @@ impl LyricsGeneratorApp {
             })
             .on_click(cx.listener(move |this, _, _, cx| this.select_lyric_line(line_index, cx)))
             .flex()
+            .flex_wrap()
             .items_center()
             .gap_3()
             .child(
@@ -921,7 +935,7 @@ impl LyricsGeneratorApp {
             .map(|song| song.refinement_streamed_output.clone())
             .unwrap_or_default();
         div()
-            .w(px(300.0))
+            .w(px(300.0 * theme.font_scale.clamp(1.0, 1.3)))
             .flex_shrink_0()
             .h_full()
             .border_l_1()
@@ -935,7 +949,9 @@ impl LyricsGeneratorApp {
                     .border_b_1()
                     .border_color(theme.border_subtle)
                     .flex()
+                    .flex_wrap()
                     .items_center()
+                    .gap_2()
                     .child(section_title(theme, self.text("follow-up-title")))
                     .child(div().flex_1())
                     .child(button_with_handler(
@@ -987,7 +1003,7 @@ impl LyricsGeneratorApp {
                     element.child(
                         div()
                             .id("refinement-stream-scroll")
-                            .max_h(px(150.0))
+                            .max_h(px(theme.scaled_control_height(150.0)))
                             .flex_shrink(0.0)
                             .overflow_y_scroll()
                             .p_3()
@@ -1019,6 +1035,8 @@ impl LyricsGeneratorApp {
                     .child(
                         div()
                             .flex()
+                            .flex_wrap()
+                            .items_center()
                             .gap_2()
                             .child(button_with_handler(
                                 theme,

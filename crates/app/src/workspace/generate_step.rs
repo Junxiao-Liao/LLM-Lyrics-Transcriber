@@ -27,12 +27,16 @@ impl LyricsGeneratorApp {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let batch_active = self.batch_runner.is_active();
-        let generation_available = self.songs.iter().any(|song| {
-            matches!(
-                song.status,
-                SongQueueStatus::Queued | SongQueueStatus::Cancelled | SongQueueStatus::Failed(_)
-            )
-        });
+        let generation_profile_ready = self.active_profile_ready_for_generation(cx);
+        let generation_available = generation_profile_ready
+            && self.songs.iter().any(|song| {
+                matches!(
+                    song.status,
+                    SongQueueStatus::Queued
+                        | SongQueueStatus::Cancelled
+                        | SongQueueStatus::Failed(_)
+                )
+            });
         let adjust_available = self
             .songs
             .iter()
@@ -54,7 +58,7 @@ impl LyricsGeneratorApp {
         let song_navigation = if narrow_queue {
             self.compact_generation_song_selector(theme, cx)
         } else {
-            self.generation_song_list(theme, cx)
+            self.generation_song_list(theme, cx, generation_profile_ready)
         };
         let content_layout = if narrow_queue {
             div()
@@ -64,7 +68,7 @@ impl LyricsGeneratorApp {
                 .flex_col()
                 .overflow_hidden()
                 .child(song_navigation)
-                .child(self.live_stream_panel(theme, cx))
+                .child(self.live_stream_panel(theme, cx, generation_profile_ready))
                 .into_any_element()
         } else {
             div()
@@ -73,7 +77,7 @@ impl LyricsGeneratorApp {
                 .flex()
                 .overflow_hidden()
                 .child(song_navigation)
-                .child(self.live_stream_panel(theme, cx))
+                .child(self.live_stream_panel(theme, cx, generation_profile_ready))
                 .into_any_element()
         };
         div()
@@ -101,12 +105,25 @@ impl LyricsGeneratorApp {
                             .items_center()
                             .rounded_full()
                             .bg(theme.elevated)
+                            .max_w(px(520.0))
+                            .overflow_hidden()
                             .cursor_pointer()
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.active_tab = AppTab::ModelsApi;
                                 cx.notify();
                             }))
-                            .child(caption_text(theme, model_summary)),
+                            .text_color(theme.text_muted)
+                            .text_size(px(theme.scaled_font_size(11.0)))
+                            .line_height(px(theme.scaled_font_size(15.0)))
+                            .font_weight(gpui::FontWeight::MEDIUM)
+                            .child(
+                                div()
+                                    .min_w_0()
+                                    .overflow_hidden()
+                                    .whitespace_nowrap()
+                                    .text_ellipsis()
+                                    .child(model_summary),
+                            ),
                     )
                     .child(button_with_handler(
                         theme,
@@ -140,7 +157,12 @@ impl LyricsGeneratorApp {
             .into_any_element()
     }
 
-    fn generation_song_list(&mut self, theme: Theme, cx: &mut Context<Self>) -> AnyElement {
+    fn generation_song_list(
+        &mut self,
+        theme: Theme,
+        cx: &mut Context<Self>,
+        generation_profile_ready: bool,
+    ) -> AnyElement {
         let batch_active = self.batch_runner.is_active();
         let rows =
             self.songs
@@ -200,6 +222,7 @@ impl LyricsGeneratorApp {
                         .child(
                             div()
                                 .flex()
+                                .flex_wrap()
                                 .items_center()
                                 .gap_2()
                                 .child(div().flex_1().min_w_0().overflow_hidden().truncate().child(
@@ -237,7 +260,7 @@ impl LyricsGeneratorApp {
                                             theme,
                                             self.text("generate"),
                                             ButtonTone::Secondary,
-                                            true,
+                                            generation_profile_ready,
                                             cx.listener(move |this, _, _, cx| {
                                                 this.generate_song(song_id, cx)
                                             }),
@@ -256,7 +279,7 @@ impl LyricsGeneratorApp {
                                             theme,
                                             self.text("retry"),
                                             ButtonTone::Secondary,
-                                            true,
+                                            generation_profile_ready,
                                             cx.listener(move |this, _, _, cx| {
                                                 this.generate_song(song_id, cx)
                                             }),
@@ -307,6 +330,7 @@ impl LyricsGeneratorApp {
                     .flex()
                     .items_center()
                     .gap_2()
+                    .whitespace_nowrap()
                     .rounded_full()
                     .border_1()
                     .border_color(if selected {
@@ -360,7 +384,12 @@ impl LyricsGeneratorApp {
             .into_any_element()
     }
 
-    fn live_stream_panel(&mut self, theme: Theme, cx: &mut Context<Self>) -> AnyElement {
+    fn live_stream_panel(
+        &mut self,
+        theme: Theme,
+        cx: &mut Context<Self>,
+        generation_profile_ready: bool,
+    ) -> AnyElement {
         let Some(selected_song) = self.selected_song() else {
             return div()
                 .flex_1()
@@ -377,7 +406,7 @@ impl LyricsGeneratorApp {
             .get(&selected_song.id)
             .is_none_or(|transcript| transcript.is_empty());
         let song = generation_song_view_state(selected_song, transcript_empty);
-        self.selected_live_stream_panel(theme, cx, song)
+        self.selected_live_stream_panel(theme, cx, song, generation_profile_ready)
     }
 
     fn selected_live_stream_panel(
@@ -385,6 +414,7 @@ impl LyricsGeneratorApp {
         theme: Theme,
         cx: &mut Context<Self>,
         song: GenerationSongViewState,
+        generation_profile_ready: bool,
     ) -> AnyElement {
         let active = generation_job_cancellable(&song.status, self.batch_runner.is_active());
         let batch_active = self.batch_runner.is_active();
@@ -536,7 +566,7 @@ impl LyricsGeneratorApp {
                                 self.text("retry")
                             },
                             ButtonTone::Secondary,
-                            true,
+                            generation_profile_ready,
                             cx.listener(move |this, _, _, cx| this.generate_song(song_id, cx)),
                         ))
                     }),
@@ -599,7 +629,7 @@ impl LyricsGeneratorApp {
                             theme,
                             self.text("retry"),
                             ButtonTone::Ghost,
-                            !self.batch_runner.is_active(),
+                            generation_profile_ready && !self.batch_runner.is_active(),
                             cx.listener(move |this, _, _, cx| this.generate_song(song_id, cx)),
                         )),
                 )
@@ -907,6 +937,8 @@ impl LyricsGeneratorApp {
                 .border_color(theme.border_subtle)
                 .bg(theme.panel)
                 .text_size(px(theme.scaled_font_size(11.0)))
+                .line_height(px(theme.scaled_font_size(16.0)))
+                .whitespace_normal()
                 .text_color(if abnormal_finish {
                     theme.status_warning
                 } else {
@@ -989,6 +1021,12 @@ impl LyricsGeneratorApp {
                 )
             })
             .into_any_element();
+        let transcription_single_pass_only = self.active_profile().is_some_and(|profile| {
+            matches!(
+                profile.protocol,
+                AudioApiProtocol::OpenAiCompatibleTranscription
+            )
+        });
         let reference_summary = song.reference_lyrics_summary;
         let track_metadata_preview = song.metadata_preview.clone();
         let track_metadata_available = track_metadata_preview.is_some();
@@ -1031,52 +1069,65 @@ impl LyricsGeneratorApp {
             .child(
                 div()
                     .flex()
-                    .flex_wrap()
-                    .items_center()
+                    .flex_col()
                     .gap_2()
                     .child(caption_text(theme, self.text("alignment-mode")))
-                    .children(
-                        [
-                            (TimestampAlignmentMode::Auto, self.text("alignment-auto")),
-                            (
-                                TimestampAlignmentMode::SinglePass,
-                                self.text("alignment-single-pass"),
-                            ),
-                            (
-                                TimestampAlignmentMode::ChunkedWindows,
-                                self.text("alignment-chunked"),
-                            ),
-                        ]
-                        .into_iter()
-                        .map(|(mode, label)| {
-                            button_with_handler(
-                                theme,
-                                label,
-                                if song.timestamp_alignment_mode == mode {
-                                    ButtonTone::Primary
-                                } else {
-                                    ButtonTone::Secondary
-                                },
-                                editable,
-                                cx.listener(move |this, _, _, cx| {
-                                    this.set_selected_timestamp_alignment_mode(mode, cx)
-                                }),
+                    .when(transcription_single_pass_only, |element| {
+                        element.child(caption_text(
+                            theme,
+                            self.text("alignment-transcription-hint"),
+                        ))
+                    })
+                    .when(!transcription_single_pass_only, |element| {
+                        element
+                            .child(
+                                div().flex().flex_wrap().items_center().gap_2().children(
+                                    [
+                                        (TimestampAlignmentMode::Auto, self.text("alignment-auto")),
+                                        (
+                                            TimestampAlignmentMode::SinglePass,
+                                            self.text("alignment-single-pass"),
+                                        ),
+                                        (
+                                            TimestampAlignmentMode::ChunkedWindows,
+                                            self.text("alignment-chunked"),
+                                        ),
+                                    ]
+                                    .into_iter()
+                                    .map(|(mode, label)| {
+                                        button_with_handler(
+                                            theme,
+                                            label,
+                                            if song.timestamp_alignment_mode == mode {
+                                                ButtonTone::Primary
+                                            } else {
+                                                ButtonTone::Secondary
+                                            },
+                                            editable,
+                                            cx.listener(move |this, _, _, cx| {
+                                                this.set_selected_timestamp_alignment_mode(mode, cx)
+                                            }),
+                                        )
+                                        .into_any_element()
+                                    }),
+                                ),
                             )
-                            .into_any_element()
-                        }),
-                    )
-                    .child(button_with_handler(
-                        theme,
-                        self.text("snap-to-onsets"),
-                        if song.snap_timestamps_to_onsets {
-                            ButtonTone::Primary
-                        } else {
-                            ButtonTone::Secondary
-                        },
-                        editable,
-                        cx.listener(|this, _, _, cx| {
-                            this.toggle_selected_snap_timestamps_to_onsets(cx)
-                        }),
+                            .child(caption_text(theme, self.text("alignment-mode-hint")))
+                    })
+                    .child(div().flex().flex_wrap().items_center().gap_2().child(
+                        button_with_handler(
+                            theme,
+                            self.text("snap-to-onsets"),
+                            if song.snap_timestamps_to_onsets {
+                                ButtonTone::Primary
+                            } else {
+                                ButtonTone::Secondary
+                            },
+                            editable,
+                            cx.listener(|this, _, _, cx| {
+                                this.toggle_selected_snap_timestamps_to_onsets(cx)
+                            }),
+                        ),
                     )),
             )
             .child(

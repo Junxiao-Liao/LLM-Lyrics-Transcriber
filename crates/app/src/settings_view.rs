@@ -273,12 +273,13 @@ impl LyricsGeneratorApp {
         .h(px(theme.scaled_control_height(24.0)))
         .w(px(240.0 * theme.font_scale.clamp(0.85, 1.3)))
         .flex_shrink(1.0)
-        .min_w_0()
+        .min_w(px(140.0))
         .cursor(gpui::CursorStyle::PointingHand);
         div()
             .flex_1()
             .min_w_0()
             .flex()
+            .flex_wrap()
             .items_center()
             .gap_2()
             .child(caption_text(theme, format!("{MIN_FONT_SCALE_PERCENT}%")))
@@ -307,6 +308,7 @@ impl LyricsGeneratorApp {
             .child(
                 div()
                     .flex()
+                    .flex_wrap()
                     .items_center()
                     .gap_2()
                     .child(body_text(theme, self.text("max-concurrent-jobs")))
@@ -366,6 +368,7 @@ impl LyricsGeneratorApp {
             let open_path = path.clone();
             div()
                 .flex()
+                .flex_wrap()
                 .items_center()
                 .gap_2()
                 .child(
@@ -579,6 +582,7 @@ impl LyricsGeneratorApp {
                     element.child(
                         div()
                             .flex()
+                            .flex_wrap()
                             .items_center()
                             .gap_2()
                             .child(caption_text(
