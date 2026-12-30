@@ -8,7 +8,9 @@ Select a song with lyrics. The lyrics are in the center and the player is at the
 
 - Click a line to select it and jump to that moment in the song.
 - Double-click a line to change its text.
-- Point at a line to add a new one or delete it.
+- Point at a line, or select it, to add a new one below or delete it.
+
+Songs that already have timed lyrics inside can be edited right after you add them.
 
 Every change can be undone with the button above the lyrics.
 
@@ -50,15 +52,19 @@ On a Mac, use ++cmd++ in place of ++ctrl++. Keys without ++ctrl++ do not act whi
 | --- | --- |
 | ++space++ | Play or pause |
 | ++left++ / ++right++ | Go back or forward 5 seconds |
-| ++t++ | Set the time of the line and go to the next |
+| ++up++ / ++down++ | Select the line above or below |
+| ++enter++ | Edit the selected line, or set its time while you tap along |
+| ++delete++ | Delete the selected line |
+| ++t++ | Turn on tap-to-sync, then set the time of the line and go to the next |
 | ++ctrl+up++ / ++ctrl+down++ | Volume |
 | ++ctrl+z++ | Undo |
 | ++ctrl+shift+z++ | Redo |
 | ++ctrl+i++ | Add songs |
 | ++ctrl+g++ | Generate |
-| ++ctrl+shift+c++ | Stop generating |
+| ++ctrl+shift+c++ | Stop generating, refining or exporting |
 | ++ctrl+e++ | Export |
 | ++ctrl+comma++ | Settings |
-| ++esc++ | Close the open panel |
+| ++tab++ | Go to the next button, also in the selected line and in open menus |
+| ++esc++ | Close the open menu or panel |
 
 Next: [export your lyrics](export.md).

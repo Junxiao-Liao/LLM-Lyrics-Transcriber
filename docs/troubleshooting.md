@@ -17,9 +17,14 @@ OpenRouter models that only work in delayed batches are left out, because the ap
 
 Select the song to see the reason, then try again.
 
-- **It takes too long:** open **Advanced** in **Settings** and raise the timeout. You can set up to 3600 seconds.
+- **It takes too long:** choose **Change timeout** in the message, or open **Advanced** in **Settings**, and raise the timeout. You can set up to 3600 seconds.
 - **The song is too large:** use Gemini, which accepts larger uploads.
 - **It has no lyrics:** some models return nothing for instrumental music, or refuse some songs. Try another model.
+
+## A song cannot be exported
+
+- **The folder or file cannot be changed:** choose a folder that you can write to, or close other apps that use the song.
+- **The disk is full:** free some space or choose another disk.
 
 ## The words are wrong
 
@@ -52,7 +57,7 @@ After you move from an older version, macOS may ask if the new app can use a key
 - **Portable version:** did you copy the [`data` folder](install.md#move-from-an-older-version) from the old folder?
 - **Key kept until the app closes:** choose **On this computer** under **Advanced** in **Settings** to keep it.
 - **Linux, after a restart of the computer:** older versions kept the key in a store that Linux empties. Enter it once more and it stays.
-- **Damaged settings file:** the app starts with fresh settings and keeps the old file in the settings folder, with `corrupt` in its name.
+- **Damaged or unreadable settings file:** the app starts with fresh settings and keeps the old file in the settings folder, with `corrupt` in its name.
 
 ## Still stuck?
 

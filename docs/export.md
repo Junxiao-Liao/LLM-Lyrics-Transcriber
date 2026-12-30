@@ -3,7 +3,7 @@
 ## Save your songs with lyrics
 
 1. Choose **Export** at the top right.
-2. Check the songs in the list. All songs with ready lyrics are selected.
+2. Check the songs in the list. Songs with lyrics that you have not exported yet are selected. If you change the lyrics of an exported song, it is selected again.
 3. Export, then choose a folder.
 
 The app writes a copy of each song, with the lyrics inside, to that folder. Your original files do not change. The next time, the folder picker opens at the same place.
@@ -26,7 +26,9 @@ You can choose both. Players differ, so try one song before you export a whole c
 
 Choose **Edit originals in place** if you do not want copies. The app then adds the lyrics to the files you added and does not ask for a folder. It replaces lyrics already in the file, and an `.lrc` file of the same name beside it if you save those too.
 
-Each song is written to a temporary file and checked before it replaces the original. To keep the old file as well, turn on the `.bak` backup.
+Each song is written to a temporary file and checked before it replaces the original. To keep the old files as well, turn on the `.bak` backup. It covers the song and an `.lrc` file that is replaced.
+
+If two songs in one export differ only in their ending, such as `Song.mp3` and `Song.flac`, the second `.lrc` file is named `Song.flac.lrc`.
 
 ## Name the copies
 

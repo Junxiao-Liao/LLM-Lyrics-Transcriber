@@ -12,7 +12,7 @@ When a song shows a check mark, its lyrics are ready to [edit](edit-and-sync.md)
 
 !!! warning "Export before you close the app"
 
-    The song list and lyrics that you have not exported are not kept after you close the app.
+    The song list and lyrics that you have not exported are not kept after you close the app. The app asks before it closes if you would lose lyrics.
 
 ## Know where each song is
 
