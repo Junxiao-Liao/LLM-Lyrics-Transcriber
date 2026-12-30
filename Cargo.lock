@@ -3255,7 +3255,7 @@ checksum = "02b614978e47ce529faee66579f2b2fe19c94aa96d910a6a9a8043b2b02d8175"
 
 [[package]]
 name = "llm-lyrics-transcriber"
-version = "0.0.1-alpha.6"
+version = "0.0.1-alpha.7"
 dependencies = [
  "anyhow",
  "async-channel",
@@ -3354,7 +3354,7 @@ dependencies = [
 
 [[package]]
 name = "lyrics_audio"
-version = "0.0.1-alpha.6"
+version = "0.0.1-alpha.7"
 dependencies = [
  "anyhow",
  "async-channel",
@@ -3371,7 +3371,7 @@ dependencies = [
 
 [[package]]
 name = "lyrics_core"
-version = "0.0.1-alpha.6"
+version = "0.0.1-alpha.7"
 dependencies = [
  "semver",
  "serde",
@@ -3380,7 +3380,7 @@ dependencies = [
 
 [[package]]
 name = "lyrics_runtime"
-version = "0.0.1-alpha.6"
+version = "0.0.1-alpha.7"
 dependencies = [
  "anyhow",
  "async-channel",
@@ -3407,7 +3407,7 @@ dependencies = [
 
 [[package]]
 name = "lyrics_storage"
-version = "0.0.1-alpha.6"
+version = "0.0.1-alpha.7"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
