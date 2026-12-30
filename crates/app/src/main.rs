@@ -1,27 +1,28 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-mod app_shell_helpers;
-mod app_view;
-mod embedded_assets;
-mod models_view;
-mod settings_view;
-mod text_input;
+mod application;
+mod controls;
+mod export;
+mod generation;
+mod icons;
+mod lyrics;
+mod main_screen;
+mod notifications;
+mod playback;
+mod refinement;
+mod settings;
+mod songs;
 mod theme;
-mod ui_controls;
-mod workspace;
 
-use app_view::{
-    AddSongs, ApplicationTextInputs, CancelBatch, GenerateAllLyrics, LyricsTranscriberApp,
-    RedoLyricChange, ShowModelsApi, ShowSettings, ShowWorkspace, UndoLyricChange,
-};
-use embedded_assets::EmbeddedAssets;
+use application::{bind_application_shortcuts, LyricsTranscriberApp};
+use controls::text_input::bind_text_input_keys;
 use gpui::{
     px, size, App, AppContext, Bounds, Focusable, TaskExt, TitlebarOptions, WindowBounds,
     WindowOptions,
 };
+use icons::EmbeddedIcons;
 use lyrics_storage::app_paths::AppPaths;
 use lyrics_storage::application_log::install_panic_log_hook;
-use text_input::{bind_text_input_keys, key_binding};
 
 fn main() {
     if let Ok(paths) = AppPaths::resolve() {
@@ -30,54 +31,10 @@ fn main() {
     }
     prefer_x11_when_wsl_wayland_is_incompatible();
     gpui_platform::application()
-        .with_assets(EmbeddedAssets)
+        .with_assets(EmbeddedIcons)
         .run(|cx: &mut App| {
             bind_text_input_keys(cx);
-            cx.bind_keys([
-                key_binding(
-                    "secondary-1",
-                    ShowWorkspace,
-                    Some("LyricsTranscriberApp"),
-                    cx,
-                ),
-                key_binding(
-                    "secondary-2",
-                    ShowModelsApi,
-                    Some("LyricsTranscriberApp"),
-                    cx,
-                ),
-                key_binding(
-                    "secondary-3",
-                    ShowSettings,
-                    Some("LyricsTranscriberApp"),
-                    cx,
-                ),
-                key_binding("secondary-i", AddSongs, Some("LyricsTranscriberApp"), cx),
-                key_binding(
-                    "secondary-g",
-                    GenerateAllLyrics,
-                    Some("LyricsTranscriberApp"),
-                    cx,
-                ),
-                key_binding(
-                    "secondary-shift-c",
-                    CancelBatch,
-                    Some("LyricsTranscriberApp"),
-                    cx,
-                ),
-                key_binding(
-                    "secondary-z",
-                    UndoLyricChange,
-                    Some("LyricsTranscriberApp"),
-                    cx,
-                ),
-                key_binding(
-                    "secondary-shift-z",
-                    RedoLyricChange,
-                    Some("LyricsTranscriberApp"),
-                    cx,
-                ),
-            ]);
+            bind_application_shortcuts(cx);
             let bounds = Bounds::centered(None, size(px(1280.0), px(820.0)), cx);
             let opening_window = cx.open_window(
                 WindowOptions {
@@ -91,24 +48,7 @@ fn main() {
                     focus: true,
                     ..Default::default()
                 },
-                |_window, cx| {
-                    let text_inputs = ApplicationTextInputs {
-                        api_endpoint_input: cx.new(|cx| text_input::TextInput::new(cx, "", "")),
-                        api_key_input: cx.new(|cx| text_input::TextInput::new_masked(cx, "", "")),
-                        model_id_input: cx.new(|cx| text_input::TextInput::new(cx, "", "")),
-                        model_filter_input: cx.new(|cx| text_input::TextInput::new(cx, "", "")),
-                        request_timeout_input: cx.new(|cx| text_input::TextInput::new(cx, "", "")),
-                        refinement_input: cx.new(|cx| text_input::TextInput::new(cx, "", "")),
-                        song_reference_lyrics_input: cx
-                            .new(|cx| text_input::TextInput::new_multiline(cx, "", "")),
-                        lyric_edit_input: cx.new(|cx| text_input::TextInput::new(cx, "", "")),
-                        lyric_timestamp_input: cx.new(|cx| text_input::TextInput::new(cx, "", "")),
-                        custom_offset_input: cx.new(|cx| text_input::TextInput::new(cx, "", "")),
-                        output_file_name_pattern_input: cx
-                            .new(|cx| text_input::TextInput::new(cx, "", "")),
-                    };
-                    cx.new(|cx| LyricsTranscriberApp::new(cx, text_inputs))
-                },
+                |window, cx| cx.new(|cx| LyricsTranscriberApp::new(window, cx)),
             );
             cx.spawn(async move |cx| {
                 let window = opening_window.await?;
