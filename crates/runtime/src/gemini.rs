@@ -114,17 +114,7 @@ fn send_gemini_request<'stream>(
         &format!("models/{}:streamGenerateContent", profile.selected_model_id),
     )?;
     endpoint.query_pairs_mut().append_pair("alt", "sse");
-    let body = json!({
-        "contents": [
-            {
-                "role": "user",
-                "parts": [
-                    { "text": prompt },
-                    audio_part
-                ]
-            }
-        ]
-    });
+    let body = gemini_request_body(profile, prompt, audio_part);
     let client = streaming_client(profile.request_timeout_seconds)?;
     let api_key_secret = api_key.secret.clone();
     run_streaming_future(async move {
@@ -150,6 +140,28 @@ fn send_gemini_request<'stream>(
         )
         .await
     })?
+}
+
+fn gemini_request_body(profile: &ApiProviderProfile, prompt: &str, audio_part: Value) -> Value {
+    let mut body = json!({
+        "contents": [
+            {
+                "role": "user",
+                "parts": [
+                    { "text": prompt },
+                    audio_part
+                ]
+            }
+        ]
+    });
+    if profile.selected_model_thinking_support().is_some() {
+        let mut thinking_config = json!({ "includeThoughts": true });
+        if let Some(effort) = profile.effective_thinking_effort() {
+            thinking_config["thinkingLevel"] = Value::from(effort.api_value());
+        }
+        body["generationConfig"] = json!({ "thinkingConfig": thinking_config });
+    }
+    body
 }
 
 fn extract_gemini_stream_delta(response: &Value) -> Result<StreamDelta> {

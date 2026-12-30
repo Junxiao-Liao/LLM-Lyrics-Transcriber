@@ -2,6 +2,8 @@ use crate::api_keys::ResolvedApiKey;
 use crate::http::{blocking_client, endpoint_url, execute_with_retries, expect_success};
 use anyhow::{Context, Result};
 use lyrics_core::api_provider::{ApiProviderPreset, ApiProviderProfile, AudioModelDescriptor};
+use lyrics_core::model_pricing::{ModelTokenPrices, UsdPerMillionTokens};
+use lyrics_core::thinking_effort::{gemini_thinking_support, ModelThinkingSupport, ThinkingEffort};
 use serde::Deserialize;
 use serde_json::Value;
 
@@ -73,7 +75,8 @@ fn discover_gemini_models(
                     verified_audio_input: true,
                     supports_follow_up_refinement: true,
                     context_length: model.get("inputTokenLimit").and_then(Value::as_u64),
-                    pricing_summary: None,
+                    prices: ModelTokenPrices::default(),
+                    thinking_support: gemini_thinking_support(&id),
                 })
             })
             .collect(),
@@ -140,13 +143,7 @@ fn discover_openai_compatible_models(
                 if !audio_match {
                     return None;
                 }
-                let pricing = model.pricing.as_ref().map(|pricing| {
-                    format!(
-                        "prompt ${} / completion ${}",
-                        pricing.prompt.as_deref().unwrap_or("?"),
-                        pricing.completion.as_deref().unwrap_or("?")
-                    )
-                });
+                let is_openrouter = profile.preset == ApiProviderPreset::OpenRouter;
                 Some(AudioModelDescriptor {
                     display_name: model.name.clone().unwrap_or_else(|| model.id.clone()),
                     model_id: model.id,
@@ -154,11 +151,60 @@ fn discover_openai_compatible_models(
                     verified_audio_input: audio_verified,
                     supports_follow_up_refinement: !transcription_only,
                     context_length: model.context_length.map(|value| value as u64),
-                    pricing_summary: pricing,
+                    prices: model
+                        .pricing
+                        .as_ref()
+                        .map(model_token_prices)
+                        .unwrap_or_default(),
+                    thinking_support: model
+                        .reasoning
+                        .as_ref()
+                        .filter(|_| is_openrouter)
+                        .and_then(openrouter_thinking_support),
                 })
             })
             .collect(),
     ))
+}
+
+fn model_token_prices(pricing: &OpenAiPricing) -> ModelTokenPrices {
+    let parse = |price: &Option<Value>| {
+        price.as_ref().and_then(|price| match price {
+            Value::String(text) => UsdPerMillionTokens::from_usd_per_token(text),
+            Value::Number(number) => UsdPerMillionTokens::from_usd_per_token(&number.to_string()),
+            _ => None,
+        })
+    };
+    ModelTokenPrices {
+        input: parse(&pricing.prompt),
+        output: parse(&pricing.completion),
+        audio_input: parse(&pricing.audio),
+    }
+}
+
+fn openrouter_thinking_support(reasoning: &Value) -> Option<ModelThinkingSupport> {
+    let listed_efforts = reasoning.get("supported_efforts")?;
+    let mandatory = reasoning.get("mandatory").and_then(Value::as_bool) == Some(true);
+    let supported_efforts = ThinkingEffort::ALL
+        .iter()
+        .copied()
+        .filter(|effort| !(mandatory && *effort == ThinkingEffort::Off))
+        .filter(|effort| {
+            listed_efforts.is_null()
+                || listed_efforts.as_array().is_some_and(|efforts| {
+                    efforts
+                        .iter()
+                        .any(|listed| listed.as_str() == Some(effort.api_value()))
+                })
+        })
+        .collect::<Vec<_>>();
+    (!supported_efforts.is_empty()).then(|| ModelThinkingSupport {
+        supported_efforts,
+        default_effort: reasoning
+            .get("default_effort")
+            .and_then(Value::as_str)
+            .and_then(ThinkingEffort::from_api_value),
+    })
 }
 
 fn sorted_models(mut models: Vec<AudioModelDescriptor>) -> Vec<AudioModelDescriptor> {
@@ -183,6 +229,7 @@ struct OpenAiModel {
     context_length: Option<usize>,
     architecture: Option<OpenAiArchitecture>,
     pricing: Option<OpenAiPricing>,
+    reasoning: Option<Value>,
 }
 
 #[derive(Deserialize)]
@@ -193,11 +240,15 @@ struct OpenAiArchitecture {
 
 #[derive(Deserialize)]
 struct OpenAiPricing {
-    prompt: Option<String>,
-    completion: Option<String>,
+    prompt: Option<Value>,
+    completion: Option<Value>,
+    audio: Option<Value>,
 }
 
 fn is_audio_capable_gemini_model(model_id: &str) -> bool {
+    if gemini_thinking_support(model_id).is_some() {
+        return true;
+    }
     let normalized = model_id.to_ascii_lowercase();
     if !normalized.starts_with("gemini-")
         || [

@@ -1,3 +1,5 @@
+use crate::model_pricing::ModelTokenPrices;
+use crate::thinking_effort::{gemini_thinking_support, ModelThinkingSupport, ThinkingEffort};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -38,6 +40,16 @@ pub struct ApiProviderProfile {
     pub request_timeout_seconds: u64,
     #[serde(default = "default_api_key_persistence_mode")]
     pub api_key_persistence: ApiKeyPersistenceMode,
+    #[serde(default)]
+    pub thinking_effort: Option<ThinkingEffort>,
+    #[serde(default)]
+    pub discovered_thinking_support: Option<DiscoveredThinkingSupport>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DiscoveredThinkingSupport {
+    pub model_id: String,
+    pub thinking_support: ModelThinkingSupport,
 }
 
 fn default_request_timeout_seconds() -> u64 {
@@ -59,6 +71,8 @@ impl ApiProviderProfile {
             selected_model_id: String::new(),
             request_timeout_seconds: 180,
             api_key_persistence: ApiKeyPersistenceMode::Encrypted,
+            thinking_effort: None,
+            discovered_thinking_support: None,
         }
     }
 
@@ -72,6 +86,46 @@ impl ApiProviderProfile {
 
     pub fn persists_api_keys(&self) -> bool {
         matches!(self.api_key_persistence, ApiKeyPersistenceMode::Encrypted)
+    }
+
+    pub fn selected_model_thinking_support(&self) -> Option<ModelThinkingSupport> {
+        match self.protocol {
+            AudioApiProtocol::GoogleGeminiNative => {
+                gemini_thinking_support(&self.selected_model_id)
+            }
+            AudioApiProtocol::OpenAiCompatibleChatAudio
+                if self.preset == ApiProviderPreset::OpenRouter =>
+            {
+                self.discovered_thinking_support
+                    .as_ref()
+                    .filter(|discovered| discovered.model_id == self.selected_model_id)
+                    .map(|discovered| discovered.thinking_support.clone())
+            }
+            AudioApiProtocol::OpenAiCompatibleChatAudio
+            | AudioApiProtocol::OpenAiCompatibleTranscription => None,
+        }
+    }
+
+    pub fn effective_thinking_effort(&self) -> Option<ThinkingEffort> {
+        let support = self.selected_model_thinking_support()?;
+        self.thinking_effort
+            .filter(|effort| support.supports(*effort))
+    }
+
+    pub fn remember_selected_model_thinking_support(&mut self, models: &[AudioModelDescriptor]) {
+        if let Some(model) = models
+            .iter()
+            .find(|model| model.model_id == self.selected_model_id)
+        {
+            self.discovered_thinking_support =
+                model
+                    .thinking_support
+                    .clone()
+                    .map(|thinking_support| DiscoveredThinkingSupport {
+                        model_id: model.model_id.clone(),
+                        thinking_support,
+                    });
+        }
     }
 }
 
@@ -142,5 +196,6 @@ pub struct AudioModelDescriptor {
     pub verified_audio_input: bool,
     pub supports_follow_up_refinement: bool,
     pub context_length: Option<u64>,
-    pub pricing_summary: Option<String>,
+    pub prices: ModelTokenPrices,
+    pub thinking_support: Option<ModelThinkingSupport>,
 }

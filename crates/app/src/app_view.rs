@@ -8,7 +8,9 @@ use gpui::{
 use lyrics_audio::audio_inspection::inspect_audio;
 use lyrics_audio::audio_playback::{AudioPlaybackHandle, PlaybackEvent};
 use lyrics_audio::audio_preparation::prepare_audio_for_upload;
-use lyrics_core::api_provider::{ApiProviderPreset, ApiProviderProfile, AudioModelDescriptor};
+use lyrics_core::api_provider::{
+    ApiProviderPreset, ApiProviderProfile, AudioModelDescriptor, DiscoveredThinkingSupport,
+};
 use lyrics_core::refinement::{LyricRefinementTurn, RefinementRole};
 use lyrics_core::song_metadata::is_supported_audio_path;
 use lyrics_core::song_queue::{
@@ -19,6 +21,7 @@ use lyrics_core::synced_lyrics::{
     count_lyric_changes, extract_lrc_payload, parse_lrc, recompute_inferred_line_endings,
     shift_all_timestamps, shift_timestamps_from_index, SyncedLyrics,
 };
+use lyrics_core::thinking_effort::ThinkingEffort;
 use lyrics_runtime::api_keys::{environment_variable_names, resolve_api_key, ResolvedApiKey};
 use lyrics_runtime::audio_api::{
     refine_audio_lyrics, LyricRefinementRequest, StreamEvent, StreamEventHandler,
@@ -133,6 +136,7 @@ pub(crate) enum BackgroundEvent {
         result: Result<(), String>,
     },
     ModelDiscoveryFinished {
+        profile_id: Uuid,
         result: Result<Vec<AudioModelDescriptor>, String>,
     },
     ConnectionTestFinished {
@@ -205,6 +209,8 @@ pub struct LyricsTranscriberApp {
     pub(crate) output_file_name_pattern_input: Entity<TextInput>,
     pub(crate) output_file_name_pattern_input_invalid: bool,
     pub(crate) save_api_key_encrypted: bool,
+    pub(crate) editing_thinking_effort: Option<ThinkingEffort>,
+    pub(crate) editing_discovered_thinking_support: Option<DiscoveredThinkingSupport>,
     pub(crate) editing_profile_id: Uuid,
     pub(crate) unsaved_profile_ids: HashMap<ApiProviderPreset, Uuid>,
     pub(crate) session_api_keys: HashMap<Uuid, String>,
@@ -487,6 +493,12 @@ impl LyricsTranscriberApp {
                 .as_ref()
                 .map(|profile| profile.persists_api_keys())
                 .unwrap_or(true),
+            editing_thinking_effort: active_profile
+                .as_ref()
+                .and_then(|profile| profile.thinking_effort),
+            editing_discovered_thinking_support: active_profile
+                .as_ref()
+                .and_then(|profile| profile.discovered_thinking_support.clone()),
             editing_profile_id,
             unsaved_profile_ids: HashMap::new(),
             session_api_keys: HashMap::new(),
@@ -696,7 +708,28 @@ impl LyricsTranscriberApp {
         } else {
             lyrics_core::api_provider::ApiKeyPersistenceMode::SessionOnly
         };
+        profile.thinking_effort = self.editing_thinking_effort;
+        profile.discovered_thinking_support = self.editing_discovered_thinking_support.clone();
+        profile.remember_selected_model_thinking_support(&self.discovered_models);
         profile
+    }
+
+    fn remember_discovered_thinking_support(&mut self, cx: &mut Context<Self>) {
+        self.editing_discovered_thinking_support =
+            self.editing_profile(cx).discovered_thinking_support;
+        let Some(saved_profile) = self
+            .settings
+            .api_profiles
+            .iter_mut()
+            .find(|profile| profile.id == self.editing_profile_id)
+        else {
+            return;
+        };
+        let previous_support = saved_profile.discovered_thinking_support.clone();
+        saved_profile.remember_selected_model_thinking_support(&self.discovered_models);
+        if saved_profile.discovered_thinking_support != previous_support {
+            self.persist_settings(cx);
+        }
     }
 
     pub(crate) fn resolved_api_key(
@@ -1348,13 +1381,18 @@ impl LyricsTranscriberApp {
                     );
                 }
             }
-            BackgroundEvent::ModelDiscoveryFinished { result } => {
+            BackgroundEvent::ModelDiscoveryFinished { profile_id, result } => {
                 self.model_discovery_running = false;
+                if profile_id != self.editing_profile_id {
+                    cx.notify();
+                    return;
+                }
                 match result {
                     Ok(models) => {
                         self.model_discovery_message =
                             Some(format!("{} {}", models.len(), self.text("models-found")));
                         self.discovered_models = models;
+                        self.remember_discovered_thinking_support(cx);
                     }
                     Err(error) => {
                         self.discovered_models.clear();

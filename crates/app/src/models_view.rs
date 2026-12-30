@@ -7,6 +7,7 @@ use crate::ui_controls::{
 use gpui::{div, prelude::*, px, AnyElement, Context};
 use lyrics_core::api_provider::ApiKeyPersistenceMode;
 use lyrics_core::api_provider::ApiProviderPreset;
+use lyrics_core::model_pricing::{format_usd_per_million_tokens, ModelTokenPrices};
 use lyrics_runtime::model_catalog::discover_audio_models;
 use lyrics_runtime::model_testing::test_audio_model_connection;
 use lyrics_storage::secret_store::{
@@ -295,6 +296,7 @@ impl LyricsTranscriberApp {
                     .child(label_text(theme, self.text("model")))
                     .child(self.model_id_input.clone()),
             )
+            .children(self.thinking_effort_choice(theme, cx))
             .child(
                 div()
                     .flex()
@@ -334,6 +336,65 @@ impl LyricsTranscriberApp {
                 element.child(caption_text(theme, message))
             })
             .into_any_element()
+    }
+
+    fn thinking_effort_choice(&self, theme: Theme, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let profile = self.editing_profile(cx);
+        let support = profile.selected_model_thinking_support()?;
+        let selected_effort = profile.effective_thinking_effort();
+        let chips = std::iter::once(None)
+            .chain(support.supported_efforts.into_iter().map(Some))
+            .map(|effort| {
+                chip_with_handler(
+                    theme,
+                    self.text(
+                        effort
+                            .map(|effort| effort.localization_key())
+                            .unwrap_or("thinking-effort-model-default"),
+                    ),
+                    selected_effort == effort,
+                    cx.listener(move |this, _, _, cx| {
+                        this.editing_thinking_effort = effort;
+                        cx.notify();
+                    }),
+                )
+                .into_any_element()
+            })
+            .collect::<Vec<_>>();
+        Some(
+            div()
+                .flex()
+                .flex_col()
+                .gap_2()
+                .child(label_text(theme, self.text("thinking-effort")))
+                .child(div().flex().flex_wrap().gap_2().children(chips))
+                .into_any_element(),
+        )
+    }
+
+    fn model_price_summary(&self, prices: &ModelTokenPrices) -> Option<String> {
+        if prices.is_free() {
+            return Some(self.text("model-price-free").to_string());
+        }
+        let summary = [
+            (prices.input, "model-price-input"),
+            (prices.output, "model-price-output"),
+            (prices.audio_input, "model-price-audio-input"),
+        ]
+        .into_iter()
+        .filter_map(|(price, label_key)| {
+            price.map(|price| {
+                format!(
+                    "{} {}",
+                    format_usd_per_million_tokens(price),
+                    self.text(label_key)
+                )
+            })
+        })
+        .collect::<Vec<_>>()
+        .join(" / ");
+        (!summary.is_empty())
+            .then(|| format!("{summary} {}", self.text("model-price-per-million-tokens")))
     }
 
     pub(crate) fn model_discovery_panel(
@@ -407,10 +468,8 @@ impl LyricsTranscriberApp {
                                                 )
                                             })
                                             .unwrap_or_default(),
-                                        model
-                                            .pricing_summary
-                                            .as_ref()
-                                            .map(|pricing| format!(" · {pricing}"))
+                                        self.model_price_summary(&model.prices)
+                                            .map(|summary| format!(" · {summary}"))
                                             .unwrap_or_default()
                                     ),
                                 )),
@@ -489,6 +548,10 @@ impl LyricsTranscriberApp {
                 .entry(preset)
                 .or_insert_with(uuid::Uuid::new_v4);
             self.save_api_key_encrypted = true;
+            self.editing_thinking_effort = None;
+            self.editing_discovered_thinking_support = None;
+            self.discovered_models.clear();
+            self.model_discovery_message = None;
             self.api_endpoint_input.update(cx, |input, _cx| {
                 input.set_content(preset.default_base_url())
             });
@@ -508,8 +571,14 @@ impl LyricsTranscriberApp {
         profile: lyrics_core::api_provider::ApiProviderProfile,
         cx: &mut Context<Self>,
     ) {
+        if self.editing_profile_id != profile.id {
+            self.discovered_models.clear();
+            self.model_discovery_message = None;
+        }
         self.active_preset = profile.preset;
         self.editing_profile_id = profile.id;
+        self.editing_thinking_effort = profile.thinking_effort;
+        self.editing_discovered_thinking_support = profile.discovered_thinking_support.clone();
         self.save_api_key_encrypted = profile.persists_api_keys();
         self.api_endpoint_input
             .update(cx, |input, _cx| input.set_content(&profile.base_url));
@@ -689,6 +758,7 @@ impl LyricsTranscriberApp {
         let profile_id = profile.id;
         self.editing_profile_id = profile_id;
         self.unsaved_profile_ids.remove(&profile.preset);
+        self.editing_discovered_thinking_support = profile.discovered_thinking_support.clone();
         self.settings.upsert_api_profile(profile);
         self.settings.active_api_profile_id = Some(profile_id);
         self.persist_settings(cx);
@@ -737,10 +807,12 @@ impl LyricsTranscriberApp {
         self.model_discovery_message = None;
         let api_key = self.resolved_api_key(&profile, cx);
         let sender = self.background_event_sender.clone();
+        let profile_id = profile.id;
         std::thread::spawn(move || {
             let result = discover_audio_models(&profile, api_key.as_ref())
                 .map_err(|error| format!("{error:#}"));
-            let _ = sender.send_blocking(BackgroundEvent::ModelDiscoveryFinished { result });
+            let _ = sender
+                .send_blocking(BackgroundEvent::ModelDiscoveryFinished { profile_id, result });
         });
         cx.notify();
     }

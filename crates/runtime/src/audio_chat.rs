@@ -89,7 +89,7 @@ fn send_audio_chat_request<'stream>(
     let client = streaming_client(profile.request_timeout_seconds)?;
     let endpoint = endpoint_url(&profile.base_url, "chat/completions")?;
     let audio_base64 = base64::engine::general_purpose::STANDARD.encode(&prepared_audio.bytes);
-    let body = json!({
+    let mut body = json!({
         "model": profile.selected_model_id,
         "messages": [
             {
@@ -112,6 +112,9 @@ fn send_audio_chat_request<'stream>(
         ],
         "stream": true
     });
+    if let Some(effort) = profile.effective_thinking_effort() {
+        body["reasoning"] = json!({ "effort": effort.api_value() });
+    }
     let preset = profile.preset;
     let api_key_secret = api_key.map(|key| key.secret.clone());
     run_streaming_future(async move {

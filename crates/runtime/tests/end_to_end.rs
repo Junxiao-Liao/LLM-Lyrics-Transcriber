@@ -6,6 +6,7 @@ use lyrics_audio::audio_preparation::{
 };
 use lyrics_audio::lyric_embedding::export_song_lyrics;
 use lyrics_core::api_provider::{ApiProviderPreset, ApiProviderProfile};
+use lyrics_core::model_pricing::{format_usd_per_million_tokens, UsdPerMillionTokens};
 use lyrics_core::output_file_naming::{
     output_file_name_pattern_is_valid, render_output_file_name, DEFAULT_OUTPUT_FILE_NAME_PATTERN,
 };
@@ -19,12 +20,14 @@ use lyrics_core::synced_lyrics::{
     shift_timestamps_from_index, validate_synced_lyrics, LyricValidationSeverity, SyncedLyricLine,
     SyncedLyrics,
 };
+use lyrics_core::thinking_effort::ThinkingEffort;
 use lyrics_runtime::api_keys::{ApiKeySource, ResolvedApiKey};
 use lyrics_runtime::audio_api::{
     refine_audio_lyrics, transcribe_audio, LyricRefinementRequest, StreamEvent, StreamEventHandler,
 };
 use lyrics_runtime::batch::{BatchEvent, BatchRunnerHandle};
 use lyrics_runtime::model_catalog::discover_audio_models;
+use lyrics_runtime::model_testing::test_audio_model_connection;
 use lyrics_runtime::updater::{
     check_for_updates_with_loopback_urls_for_testing,
     download_and_verify_update_with_loopback_urls_for_testing, extract_application_binary,
@@ -4559,6 +4562,219 @@ fn settings_font_scale_migrates_and_normalizes_schema_v4() {
 }
 
 #[test]
+fn model_prices_are_shown_exactly_per_million_tokens() {
+    let shown = |price: &str| {
+        UsdPerMillionTokens::from_usd_per_token(price).map(format_usd_per_million_tokens)
+    };
+    for (price, expected) in [
+        ("0.0000015", "$1.50"),
+        ("0.00000007", "$0.07"),
+        ("0.000000435", "$0.435"),
+        ("0.000032", "$32.00"),
+        ("0.0001", "$100.00"),
+        ("1.5e-7", "$0.15"),
+        ("0", "$0.00"),
+    ] {
+        assert_eq!(shown(price).as_deref(), Some(expected), "{price}");
+    }
+    for price in ["-1", "", "free", ".", "1e999"] {
+        assert_eq!(shown(price), None, "{price}");
+    }
+}
+
+#[test]
+fn openrouter_discovery_reports_prices_and_thinking_support() {
+    let model = |id: &str, pricing: serde_json::Value, reasoning: Option<serde_json::Value>| {
+        let mut model = json!({
+            "id": id,
+            "architecture": { "input_modalities": ["audio"] },
+            "pricing": pricing
+        });
+        if let Some(reasoning) = reasoning {
+            model["reasoning"] = reasoning;
+        }
+        model
+    };
+    let (base_url, _requests, server) = start_mock_server(1, move |_| {
+        json_response(json!({ "data": [
+            model(
+                "a-listed",
+                json!({ "prompt": "0.0000015", "completion": "0.0000075", "audio": "0.000003" }),
+                Some(json!({
+                    "supported_efforts": ["high", "low", "future-level"],
+                    "default_effort": "high",
+                    "mandatory": true
+                }))
+            ),
+            model(
+                "b-every-level",
+                json!({ "prompt": "0", "completion": "0" }),
+                Some(json!({ "supported_efforts": null, "mandatory": false }))
+            ),
+            model(
+                "c-every-level-mandatory",
+                json!({ "prompt": "-1", "completion": "-1" }),
+                Some(json!({ "supported_efforts": null, "mandatory": true }))
+            ),
+            model("d-no-levels", json!({}), Some(json!({ "mandatory": false }))),
+            model("e-no-reasoning", json!({}), None)
+        ] }))
+    });
+    let mut profile = ApiProviderProfile::new(ApiProviderPreset::OpenRouter);
+    profile.base_url = base_url;
+    let models = discover_audio_models(&profile, None).expect("discover priced models");
+    let listed = &models[0];
+    assert_eq!(
+        [
+            listed.prices.input,
+            listed.prices.output,
+            listed.prices.audio_input
+        ]
+        .map(|price| price.map(format_usd_per_million_tokens)),
+        ["$1.50", "$7.50", "$3.00"].map(|price| Some(price.to_string()))
+    );
+    let support = listed.thinking_support.as_ref().expect("listed efforts");
+    assert_eq!(
+        support.supported_efforts,
+        [ThinkingEffort::Low, ThinkingEffort::High]
+    );
+    assert_eq!(support.default_effort, Some(ThinkingEffort::High));
+    assert!(!listed.prices.is_free());
+    assert!(models[1].prices.is_free());
+    assert_eq!(
+        models[1]
+            .thinking_support
+            .as_ref()
+            .expect("every effort")
+            .supported_efforts,
+        ThinkingEffort::ALL
+    );
+    assert!(models[2].prices.is_empty());
+    assert!(!models[2].prices.is_free());
+    assert!(!models[2]
+        .thinking_support
+        .as_ref()
+        .expect("every mandatory effort")
+        .supports(ThinkingEffort::Off));
+    assert!(models[3].thinking_support.is_none());
+    assert!(models[4].thinking_support.is_none());
+    server.join().expect("priced model server");
+}
+
+#[test]
+fn openrouter_thinking_effort_is_sent_only_when_the_selected_model_supports_it() {
+    let (base_url, requests, server) = start_mock_server(8, move |request| {
+        let request_text = String::from_utf8_lossy(request);
+        if request_text.starts_with("GET /models") {
+            return json_response(json!({ "data": [{
+                "id": "thinking-model",
+                "architecture": { "input_modalities": ["audio"] },
+                "reasoning": { "supported_efforts": ["high", "low"], "mandatory": true }
+            }] }));
+        }
+        json_response(json!({
+            "choices": [{ "message": { "content": "[00:01.00]thinking lyric" } }]
+        }))
+    });
+    let mut profile = ApiProviderProfile::new(ApiProviderPreset::OpenRouter);
+    profile.base_url = base_url;
+    profile.selected_model_id = "thinking-model".to_string();
+    profile.thinking_effort = Some(ThinkingEffort::High);
+    let models = discover_audio_models(&profile, None).expect("discover thinking model");
+    requests.recv().expect("discovery request");
+    let sent_reasoning = |profile: &ApiProviderProfile| {
+        send_transcription_refinement_and_connection_test(profile);
+        let reasoning = (0..3)
+            .map(|_| {
+                request_body_json(&requests.recv().expect("thinking request"))
+                    .get("reasoning")
+                    .cloned()
+            })
+            .collect::<Vec<_>>();
+        assert!(reasoning.windows(2).all(|pair| pair[0] == pair[1]));
+        reasoning[0].clone()
+    };
+    profile.remember_selected_model_thinking_support(&models);
+    let restarted_profile: ApiProviderProfile =
+        serde_json::from_value(serde_json::to_value(&profile).expect("save profile"))
+            .expect("load profile");
+    assert_eq!(restarted_profile, profile);
+    assert_eq!(
+        sent_reasoning(&restarted_profile),
+        Some(json!({ "effort": "high" }))
+    );
+    profile.thinking_effort = Some(ThinkingEffort::ExtraHigh);
+    assert_eq!(sent_reasoning(&profile), None);
+    profile.thinking_effort = Some(ThinkingEffort::High);
+    profile.selected_model_id = "another-model".to_string();
+    assert_eq!(profile.effective_thinking_effort(), None);
+    profile.selected_model_id = "thinking-model".to_string();
+    profile.thinking_effort = None;
+    transcribe_test_tone(&profile);
+    let default_body = request_body_json(&requests.recv().expect("model default request"));
+    assert!(default_body.get("reasoning").is_none());
+    profile.thinking_effort = Some(ThinkingEffort::High);
+    profile.preset = ApiProviderPreset::CustomOpenAiChatAudio;
+    assert_eq!(profile.effective_thinking_effort(), None);
+    server.join().expect("thinking server");
+}
+
+#[test]
+fn gemini_thinking_config_matches_the_selected_model() {
+    let cases = [
+        (
+            "gemini-4-carbon",
+            Some(ThinkingEffort::Low),
+            Some(json!({ "thinkingLevel": "low", "includeThoughts": true })),
+        ),
+        (
+            "gemini-4-carbon",
+            Some(ThinkingEffort::ExtraHigh),
+            Some(json!({ "includeThoughts": true })),
+        ),
+        (
+            "gemini-4-neon",
+            Some(ThinkingEffort::ExtraHigh),
+            Some(json!({ "thinkingLevel": "xhigh", "includeThoughts": true })),
+        ),
+        (
+            "gemini-helium",
+            Some(ThinkingEffort::Minimal),
+            Some(json!({ "thinkingLevel": "minimal", "includeThoughts": true })),
+        ),
+        (
+            "gemini-3.8-flash",
+            None,
+            Some(json!({ "includeThoughts": true })),
+        ),
+        ("gemini-2.5-flash", Some(ThinkingEffort::High), None),
+        ("gemini-unknown", Some(ThinkingEffort::High), None),
+    ];
+    let (base_url, requests, server) = start_mock_server(cases.len() * 3, move |_| {
+        json_response(json!({
+            "candidates": [{ "content": { "parts": [{ "text": "[00:01.00]gemini lyric" }] } }]
+        }))
+    });
+    for (model_id, thinking_effort, expected) in cases {
+        let mut profile = ApiProviderProfile::new(ApiProviderPreset::GoogleGemini);
+        profile.base_url = base_url.clone();
+        profile.selected_model_id = model_id.to_string();
+        profile.thinking_effort = thinking_effort;
+        send_transcription_refinement_and_connection_test(&profile);
+        for _ in 0..3 {
+            let body = request_body_json(&requests.recv().expect("Gemini thinking request"));
+            assert_eq!(
+                body.pointer("/generationConfig/thinkingConfig"),
+                expected.as_ref(),
+                "{model_id}"
+            );
+            assert_eq!(body.get("generationConfig").is_some(), expected.is_some());
+        }
+    }
+    server.join().expect("Gemini thinking server");
+}
+
+#[test]
 fn new_songs_include_track_metadata_and_export_defaults_only_copy_audio() {
     let item = SongQueueItem::new(
         std::path::PathBuf::from("song.mp3"),
@@ -4643,6 +4859,10 @@ fn settings_v4_migration_resets_export_choices_and_keeps_everything_else() {
     assert_eq!(settings.max_concurrent_jobs, 3);
     let profile = settings.active_api_profile().expect("active profile");
     assert_eq!(profile.request_timeout_seconds, 240);
+    assert_eq!(profile.thinking_effort, None);
+    assert!(profile
+        .selected_model_thinking_support()
+        .is_some_and(|support| support.supports(ThinkingEffort::High)));
 
     settings.export_preferences.write_lrc_files = true;
     settings.export_preferences.audio_embedding_target = AudioEmbeddingTarget::EmbedInPlace;
@@ -4748,6 +4968,39 @@ fn portable_update_archive_contains_the_renamed_application_binary() {
         std::fs::read(extracted).expect("read application"),
         contents
     );
+}
+
+fn transcribe_test_tone(profile: &ApiProviderProfile) {
+    transcribe_audio(
+        profile,
+        Some(&test_key()),
+        &prepared_test_tone(),
+        None,
+        None,
+        None,
+        None,
+    )
+    .expect("transcribe test tone");
+}
+
+fn send_transcription_refinement_and_connection_test(profile: &ApiProviderProfile) {
+    transcribe_test_tone(profile);
+    refine_audio_lyrics(
+        profile,
+        Some(&test_key()),
+        LyricRefinementRequest {
+            prepared_audio: &prepared_test_tone(),
+            current_lyrics: &parse_lrc("[00:01.00]current lyric").expect("current lyrics"),
+            critique: "fix the words",
+            refinement_history: &[],
+            generation_hints: None,
+            metadata: None,
+        },
+        None,
+        None,
+    )
+    .expect("refine lyrics");
+    test_audio_model_connection(profile, Some(&test_key())).expect("connection test");
 }
 
 fn hints_without_track_metadata() -> SongGenerationHints {

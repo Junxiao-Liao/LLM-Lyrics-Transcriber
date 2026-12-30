@@ -1,7 +1,9 @@
 pub mod api_provider;
+pub mod model_pricing;
 pub mod output_file_naming;
 pub mod refinement;
 pub mod release_update;
 pub mod song_metadata;
 pub mod song_queue;
 pub mod synced_lyrics;
+pub mod thinking_effort;
