@@ -12,8 +12,8 @@ use lyrics_core::api_provider::{ApiProviderPreset, ApiProviderProfile, AudioMode
 use lyrics_core::refinement::{LyricRefinementTurn, RefinementRole};
 use lyrics_core::song_metadata::is_supported_audio_path;
 use lyrics_core::song_queue::{
-    GenerationTranscriptBlock, GenerationTranscriptBlockKind, LanguageScriptHint, SongQueueItem,
-    SongQueueStatus,
+    ExportPreferences, GenerationTranscriptBlock, GenerationTranscriptBlockKind,
+    LanguageScriptHint, SongQueueItem, SongQueueStatus,
 };
 use lyrics_core::synced_lyrics::{
     count_lyric_changes, extract_lrc_payload, parse_lrc, recompute_inferred_line_endings,
@@ -178,7 +178,6 @@ pub(crate) struct ApplicationTextInputs {
     pub(crate) lyric_edit_input: Entity<TextInput>,
     pub(crate) lyric_timestamp_input: Entity<TextInput>,
     pub(crate) custom_offset_input: Entity<TextInput>,
-    pub(crate) output_directory_input: Entity<TextInput>,
     pub(crate) output_file_name_pattern_input: Entity<TextInput>,
 }
 
@@ -203,9 +202,7 @@ pub struct LyricsTranscriberApp {
     pub(crate) lyric_edit_input: Entity<TextInput>,
     pub(crate) lyric_timestamp_input: Entity<TextInput>,
     pub(crate) custom_offset_input: Entity<TextInput>,
-    pub(crate) output_directory_input: Entity<TextInput>,
     pub(crate) output_file_name_pattern_input: Entity<TextInput>,
-    pub(crate) output_directory_input_invalid: bool,
     pub(crate) output_file_name_pattern_input_invalid: bool,
     pub(crate) save_api_key_encrypted: bool,
     pub(crate) editing_profile_id: Uuid,
@@ -270,7 +267,6 @@ impl LyricsTranscriberApp {
             lyric_edit_input,
             lyric_timestamp_input,
             custom_offset_input,
-            output_directory_input,
             output_file_name_pattern_input,
         } = text_inputs;
         let paths = AppPaths::resolve().expect("application paths must resolve");
@@ -318,7 +314,6 @@ impl LyricsTranscriberApp {
             &lyric_edit_input,
             &lyric_timestamp_input,
             &custom_offset_input,
-            &output_directory_input,
             &output_file_name_pattern_input,
         ] {
             input.update(cx, |input, _cx| {
@@ -339,11 +334,6 @@ impl LyricsTranscriberApp {
                 input.set_content(active_preset.default_base_url())
             });
             request_timeout_input.update(cx, |input, _cx| input.set_content("180"));
-        }
-        if let Some(directory) = &settings.export_preferences.output_directory {
-            output_directory_input.update(cx, |input, _cx| {
-                input.set_content(&directory.display().to_string())
-            });
         }
         output_file_name_pattern_input.update(cx, |input, _cx| {
             input.set_content(&settings.export_preferences.output_file_name_pattern)
@@ -444,13 +434,6 @@ impl LyricsTranscriberApp {
             }
         })
         .detach();
-        cx.subscribe(&output_directory_input, |this, _input, event, cx| {
-            if let TextInputEvent::Edited = event {
-                this.sync_output_directory_input(cx);
-                cx.notify();
-            }
-        })
-        .detach();
         cx.subscribe(
             &output_file_name_pattern_input,
             |this, _input, event, cx| {
@@ -498,9 +481,7 @@ impl LyricsTranscriberApp {
             lyric_edit_input,
             lyric_timestamp_input,
             custom_offset_input,
-            output_directory_input,
             output_file_name_pattern_input,
-            output_directory_input_invalid: false,
             output_file_name_pattern_input_invalid: false,
             save_api_key_encrypted: active_profile
                 .as_ref()
@@ -1075,16 +1056,6 @@ impl LyricsTranscriberApp {
         if let Some(song) = self.selected_song_mut() {
             if !song.status.is_actively_generating() {
                 song.generation_hints.timestamp_alignment_mode = mode;
-            }
-        }
-        cx.notify();
-    }
-
-    pub(crate) fn toggle_selected_snap_timestamps_to_onsets(&mut self, cx: &mut Context<Self>) {
-        if let Some(song) = self.selected_song_mut() {
-            if !song.status.is_actively_generating() {
-                song.generation_hints.snap_timestamps_to_onsets =
-                    !song.generation_hints.snap_timestamps_to_onsets;
             }
         }
         cx.notify();
@@ -1674,7 +1645,6 @@ impl LyricsTranscriberApp {
             &self.lyric_edit_input,
             &self.lyric_timestamp_input,
             &self.custom_offset_input,
-            &self.output_directory_input,
             &self.output_file_name_pattern_input,
         ]
         .iter()
@@ -2045,18 +2015,9 @@ impl LyricsTranscriberApp {
     }
 
     fn start_export_tasks(&mut self, songs: Vec<SongQueueItem>, cx: &mut Context<Self>) {
-        self.sync_output_directory_input(cx);
         self.sync_output_file_name_pattern_input(cx);
         if self.batch_runner.is_active() {
             self.toast(ToastKind::Warning, self.text("batch-already-running"), cx);
-            return;
-        }
-        if self.output_directory_input_invalid {
-            self.toast(
-                ToastKind::Warning,
-                self.text("output-directory-invalid"),
-                cx,
-            );
             return;
         }
         if self.output_file_name_pattern_input_invalid {
@@ -2068,7 +2029,7 @@ impl LyricsTranscriberApp {
             return;
         }
         let preferences = self.settings.export_preferences.clone();
-        if let Err(message) = preferences.validate() {
+        if let Err(message) = preferences.validate_before_choosing_directory() {
             self.toast(ToastKind::Warning, message, cx);
             return;
         }
@@ -2080,41 +2041,59 @@ impl LyricsTranscriberApp {
             self.toast(ToastKind::Warning, self.text("lyrics-empty-hint"), cx);
             return;
         }
+        if preferences.needs_output_directory() {
+            self.choose_output_directory_then_export(songs, preferences, cx);
+        } else {
+            self.run_export(songs, preferences, cx);
+        }
+    }
+
+    fn choose_output_directory_then_export(
+        &mut self,
+        songs: Vec<SongQueueItem>,
+        preferences: ExportPreferences,
+        cx: &mut Context<Self>,
+    ) {
+        let dialog = preferences
+            .output_directory
+            .as_deref()
+            .filter(|directory| directory.is_dir())
+            .into_iter()
+            .fold(rfd::AsyncFileDialog::new(), |dialog, directory| {
+                dialog.set_directory(directory)
+            })
+            .pick_folder();
+        cx.spawn(async move |this, cx| {
+            if let Some(folder) = dialog.await {
+                let _ = this.update(cx, |app, cx| {
+                    let output_directory = Some(folder.path().to_path_buf());
+                    app.settings.export_preferences.output_directory = output_directory.clone();
+                    app.persist_settings(cx);
+                    app.run_export(
+                        songs,
+                        ExportPreferences {
+                            output_directory,
+                            ..preferences
+                        },
+                        cx,
+                    );
+                });
+            }
+        })
+        .detach();
+    }
+
+    fn run_export(
+        &mut self,
+        songs: Vec<SongQueueItem>,
+        preferences: ExportPreferences,
+        cx: &mut Context<Self>,
+    ) {
         let started =
             self.batch_runner
                 .start_export(songs, preferences, self.batch_event_sender.clone());
         if !started {
             self.toast(ToastKind::Warning, self.text("batch-already-running"), cx);
-        }
-        cx.notify();
-    }
-
-    fn sync_output_directory_input(&mut self, cx: &mut Context<Self>) {
-        let input_value = self
-            .output_directory_input
-            .read(cx)
-            .content()
-            .trim()
-            .to_string();
-        if input_value.is_empty() {
-            self.output_directory_input_invalid = false;
-            if self.settings.export_preferences.output_directory.is_some() {
-                self.settings.export_preferences.output_directory = None;
-                self.persist_settings(cx);
-            }
-            cx.notify();
-            return;
-        }
-        let expanded_input = expand_home_directory_input(&input_value);
-        let input_directory = PathBuf::from(expanded_input);
-        let invalid = !input_directory.is_absolute()
-            || (input_directory.exists() && !input_directory.is_dir());
-        self.output_directory_input_invalid = invalid;
-        if !invalid
-            && self.settings.export_preferences.output_directory.as_ref() != Some(&input_directory)
-        {
-            self.settings.export_preferences.output_directory = Some(input_directory);
-            self.persist_settings(cx);
         }
         cx.notify();
     }
@@ -2631,19 +2610,6 @@ fn endpoint_allows_missing_api_key(base_url: &str) -> bool {
     lyrics_runtime::http::normalize_base_url(base_url)
         .map(|url| lyrics_runtime::http::is_loopback_url(&url))
         .unwrap_or(false)
-}
-
-fn expand_home_directory_input(input: &str) -> String {
-    if input == "~" || input.starts_with("~/") || input.starts_with("~\\") {
-        if let Some(home) = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")) {
-            let suffix = input
-                .get(1..)
-                .unwrap_or_default()
-                .trim_start_matches(['/', '\\']);
-            return PathBuf::from(home).join(suffix).display().to_string();
-        }
-    }
-    input.to_string()
 }
 
 fn scan_audio_paths(paths: Vec<PathBuf>, existing: HashSet<PathBuf>) -> AudioPathScan {

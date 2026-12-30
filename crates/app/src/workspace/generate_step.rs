@@ -1113,22 +1113,7 @@ impl LyricsTranscriberApp {
                                 ),
                             )
                             .child(caption_text(theme, self.text("alignment-mode-hint")))
-                    })
-                    .child(div().flex().flex_wrap().items_center().gap_2().child(
-                        button_with_handler(
-                            theme,
-                            self.text("snap-to-onsets"),
-                            if song.snap_timestamps_to_onsets {
-                                ButtonTone::Primary
-                            } else {
-                                ButtonTone::Secondary
-                            },
-                            editable,
-                            cx.listener(|this, _, _, cx| {
-                                this.toggle_selected_snap_timestamps_to_onsets(cx)
-                            }),
-                        ),
-                    )),
+                    }),
             )
             .child(
                 div()
@@ -1192,7 +1177,6 @@ struct GenerationSongViewState {
     include_track_metadata: bool,
     reference_lyrics_summary: Option<(usize, usize)>,
     timestamp_alignment_mode: TimestampAlignmentMode,
-    snap_timestamps_to_onsets: bool,
     metadata_preview: Option<String>,
     diagnostics: Option<GenerationDiagnostics>,
     transcript_empty: bool,
@@ -1222,7 +1206,6 @@ fn generation_song_view_state(
             .as_deref()
             .map(reference_lyrics_summary),
         timestamp_alignment_mode: song.generation_hints.timestamp_alignment_mode,
-        snap_timestamps_to_onsets: song.generation_hints.snap_timestamps_to_onsets,
         metadata_preview: track_metadata_preview(song),
         diagnostics: song.generation_diagnostics.clone(),
         transcript_empty,

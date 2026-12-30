@@ -11,25 +11,6 @@ use lyrics_core::song_queue::{AudioEmbeddingTarget, SongQueueStatus};
 use lyrics_core::synced_lyrics::{format_lrc, format_plain_text};
 
 impl LyricsTranscriberApp {
-    pub(crate) fn choose_output_directory(&mut self, cx: &mut Context<Self>) {
-        let dialog = rfd::AsyncFileDialog::new().pick_folder();
-        cx.spawn(async move |this, cx| {
-            if let Some(folder) = dialog.await {
-                let _ = this.update(cx, |app, cx| {
-                    let path = folder.path().to_path_buf();
-                    app.settings.export_preferences.output_directory = Some(path.clone());
-                    app.output_directory_input_invalid = false;
-                    app.output_directory_input.update(cx, |input, _cx| {
-                        input.set_content(&path.display().to_string())
-                    });
-                    app.persist_settings(cx);
-                    cx.notify();
-                });
-            }
-        })
-        .detach();
-    }
-
     pub(crate) fn export_step_view(&mut self, theme: Theme, cx: &mut Context<Self>) -> AnyElement {
         div()
             .size_full()
@@ -64,9 +45,13 @@ impl LyricsTranscriberApp {
             self.settings.export_preferences.audio_embedding_target,
             AudioEmbeddingTarget::WriteCopyToDirectory
         );
-        let show_output_controls =
-            (embed_enabled && copy_to_directory) || (!embed_enabled && lrc_enabled);
         let preview = self.export_file_name_preview();
+        let last_output_directory = self
+            .settings
+            .export_preferences
+            .output_directory
+            .as_ref()
+            .map(|directory| directory.display().to_string());
         div()
             .p_4()
             .rounded(px(10.0))
@@ -114,7 +99,7 @@ impl LyricsTranscriberApp {
                         .child(caption_text(theme, self.text("select-export-target"))),
                 )
             })
-            .when(embed_enabled, |element| {
+            .when(embed_enabled || lrc_enabled, |element| {
                 element
                     .child(
                         div()
@@ -155,7 +140,7 @@ impl LyricsTranscriberApp {
                                     )),
                             ),
                     )
-                    .when(in_place, |element| {
+                    .when(in_place && embed_enabled, |element| {
                         element.child(
                             div()
                                 .flex()
@@ -186,76 +171,13 @@ impl LyricsTranscriberApp {
                         )
                     })
             })
-            .when(!embed_enabled && lrc_enabled, |element| {
-                element.child(
-                    div()
-                        .flex()
-                        .flex_col()
-                        .gap_2()
-                        .child(label_text(theme, self.text("lrc-output-location")))
-                        .child(
-                            div()
-                                .flex()
-                                .flex_wrap()
-                                .gap_2()
-                                .child(chip_with_handler(
-                                    theme,
-                                    self.text("save-next-to-original"),
-                                    self.settings.export_preferences.output_directory.is_none(),
-                                    cx.listener(|this, _, _, cx| {
-                                        this.settings.export_preferences.output_directory = None;
-                                        this.output_directory_input
-                                            .update(cx, |input, _cx| input.set_content(""));
-                                        this.persist_settings(cx);
-                                        cx.notify();
-                                    }),
-                                ))
-                                .child(chip_with_handler(
-                                    theme,
-                                    self.text("save-to-output-folder"),
-                                    self.settings.export_preferences.output_directory.is_some(),
-                                    cx.listener(|this, _, _, cx| {
-                                        if this
-                                            .settings
-                                            .export_preferences
-                                            .output_directory
-                                            .is_none()
-                                        {
-                                            this.choose_output_directory(cx);
-                                        }
-                                    }),
-                                )),
-                        ),
-                )
-            })
-            .when(show_output_controls, |element| {
+            .when(copy_to_directory, |element| {
                 element
-                    .child(
-                        div()
-                            .flex()
-                            .flex_wrap()
-                            .items_end()
-                            .gap_2()
-                            .child(
-                                div()
-                                    .flex_1()
-                                    .min_w(px(220.0 * theme.font_scale.clamp(0.9, 1.25)))
-                                    .flex()
-                                    .flex_col()
-                                    .gap_2()
-                                    .child(label_text(theme, self.text("output-directory-label")))
-                                    .child(self.output_directory_input.clone()),
-                            )
-                            .child(button_with_handler(
-                                theme,
-                                self.text("choose-output-folder"),
-                                ButtonTone::Secondary,
-                                true,
-                                cx.listener(|this, _, _, cx| this.choose_output_directory(cx)),
-                            )),
-                    )
-                    .when(self.output_directory_input_invalid, |element| {
-                        element.child(caption_text(theme, self.text("output-directory-invalid")))
+                    .when_some(last_output_directory, |element, directory| {
+                        element.child(caption_text(
+                            theme,
+                            format!("{}: {directory}", self.text("output-directory-label")),
+                        ))
                     })
                     .child(
                         div()
@@ -539,8 +461,11 @@ impl LyricsTranscriberApp {
                 self.export_selected_song_ids.contains(&song.id) && song.editable_lyrics().is_some()
             })
             .count();
-        let valid = self.settings.export_preferences.validate().is_ok()
-            && !self.output_directory_input_invalid
+        let valid = self
+            .settings
+            .export_preferences
+            .validate_before_choosing_directory()
+            .is_ok()
             && !self.output_file_name_pattern_input_invalid;
         div()
             .flex_shrink(0.0)
@@ -578,31 +503,25 @@ impl LyricsTranscriberApp {
                     .find(|song| song.editable_lyrics().is_some())
             })?;
         let preferences = &self.settings.export_preferences;
-        if preferences.embed_into_audio
-            && matches!(
-                preferences.audio_embedding_target,
-                AudioEmbeddingTarget::WriteCopyToDirectory
-            )
-        {
+        if !preferences.needs_output_directory() {
+            return None;
+        }
+        if preferences.embed_into_audio {
             return Some(render_output_file_name(
                 &preferences.output_file_name_pattern,
                 &song.metadata,
                 &song.source_path,
             ));
         }
-        if !preferences.embed_into_audio
-            && preferences.write_lrc_files
-            && preferences.output_directory.is_some()
-        {
-            return Some(format!(
+        preferences.write_lrc_files.then(|| {
+            format!(
                 "{}.lrc",
                 render_output_file_stem(
                     &preferences.output_file_name_pattern,
                     &song.metadata,
                     &song.source_path,
                 )
-            ));
-        }
-        None
+            )
+        })
     }
 }

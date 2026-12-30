@@ -104,7 +104,6 @@ fn main() {
                         lyric_edit_input: cx.new(|cx| text_input::TextInput::new(cx, "", "")),
                         lyric_timestamp_input: cx.new(|cx| text_input::TextInput::new(cx, "", "")),
                         custom_offset_input: cx.new(|cx| text_input::TextInput::new(cx, "", "")),
-                        output_directory_input: cx.new(|cx| text_input::TextInput::new(cx, "", "")),
                         output_file_name_pattern_input: cx
                             .new(|cx| text_input::TextInput::new(cx, "", "")),
                     };

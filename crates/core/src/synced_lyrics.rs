@@ -243,44 +243,6 @@ pub fn shift_timestamps_from_index(
     shifted
 }
 
-pub fn snap_timestamps_to_onsets(
-    lyrics: &SyncedLyrics,
-    onset_milliseconds: &[u64],
-    max_snap_distance_milliseconds: u64,
-) -> SyncedLyrics {
-    let mut snapped = lyrics.clone();
-    if onset_milliseconds.is_empty() {
-        return snapped;
-    }
-    for index in 0..snapped.lines.len() {
-        let current = snapped.lines[index].start_milliseconds;
-        let Some(nearest_onset) = onset_milliseconds
-            .iter()
-            .copied()
-            .min_by_key(|onset| onset.abs_diff(current))
-        else {
-            continue;
-        };
-        if nearest_onset.abs_diff(current) > max_snap_distance_milliseconds {
-            continue;
-        }
-        let earliest_allowed = index
-            .checked_sub(1)
-            .and_then(|previous| snapped.lines.get(previous))
-            .map(|line| line.start_milliseconds.saturating_add(50))
-            .unwrap_or(0);
-        let before_next_line = snapped
-            .lines
-            .get(index + 1)
-            .is_none_or(|line| nearest_onset < line.start_milliseconds);
-        if nearest_onset >= earliest_allowed && before_next_line {
-            snapped.lines[index].start_milliseconds = nearest_onset;
-        }
-    }
-    recompute_inferred_line_endings(&mut snapped.lines);
-    snapped
-}
-
 pub fn recompute_inferred_line_endings(lines: &mut [SyncedLyricLine]) {
     let starts = lines
         .iter()

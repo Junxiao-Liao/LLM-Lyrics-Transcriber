@@ -9,7 +9,7 @@ use std::path::PathBuf;
 use std::time::{SystemTime, UNIX_EPOCH};
 use uuid::Uuid;
 
-pub const SETTINGS_SCHEMA_VERSION: u32 = 4;
+pub const SETTINGS_SCHEMA_VERSION: u32 = 5;
 pub const MIN_FONT_SCALE_PERCENT: u16 = 75;
 pub const MAX_FONT_SCALE_PERCENT: u16 = 200;
 pub const FONT_SCALE_STEP_PERCENT: u16 = 5;
@@ -156,19 +156,24 @@ pub fn load_settings(paths: &AppPaths) -> LoadedSettings {
     }
 }
 
+type SettingsMigration = fn(&mut serde_json::Value) -> Result<(), String>;
+
 fn migrate_settings_value(mut value: serde_json::Value) -> Result<AppSettings, String> {
     let version = value
         .get("schema_version")
         .and_then(serde_json::Value::as_u64)
         .unwrap_or_default() as u32;
-    if version == 2 {
-        migrate_v2_settings_value(&mut value)?;
-        migrate_v3_settings_value(&mut value)?;
-    } else if version == 3 {
-        migrate_v3_settings_value(&mut value)?;
-    } else if version != SETTINGS_SCHEMA_VERSION {
+    if !(2..=SETTINGS_SCHEMA_VERSION).contains(&version) {
         return Err("incompatible settings schema version".to_string());
     }
+    [
+        (2, migrate_v2_settings_value as SettingsMigration),
+        (3, migrate_v3_settings_value),
+        (4, migrate_v4_settings_value),
+    ]
+    .into_iter()
+    .filter(|(source_version, _)| *source_version >= version)
+    .try_for_each(|(_, migrate)| migrate(&mut value))?;
     let mut settings = serde_json::from_value::<AppSettings>(value)
         .map_err(|error| format!("settings JSON could not be parsed: {error}"))?;
     settings.ui.font_scale_percent = normalize_font_scale_percent(settings.ui.font_scale_percent);
@@ -258,10 +263,36 @@ fn migrate_v3_settings_value(value: &mut serde_json::Value) -> Result<(), String
             serde_json::Value::from(percent),
         );
     }
-    object.insert(
-        "schema_version".to_string(),
-        serde_json::Value::from(SETTINGS_SCHEMA_VERSION),
-    );
+    object.insert("schema_version".to_string(), serde_json::Value::from(4));
+    Ok(())
+}
+
+fn migrate_v4_settings_value(value: &mut serde_json::Value) -> Result<(), String> {
+    let object = value
+        .as_object_mut()
+        .ok_or_else(|| "settings JSON root must be an object".to_string())?;
+    object.insert("schema_version".to_string(), serde_json::Value::from(5));
+    if let Some(preferences) = object
+        .get_mut("export_preferences")
+        .and_then(serde_json::Value::as_object_mut)
+    {
+        [
+            ("embed_into_audio", serde_json::Value::from(true)),
+            (
+                "audio_embedding_target",
+                serde_json::Value::from("WriteCopyToDirectory"),
+            ),
+            (
+                "create_backup_before_in_place_edit",
+                serde_json::Value::from(false),
+            ),
+            ("write_lrc_files", serde_json::Value::from(false)),
+        ]
+        .into_iter()
+        .for_each(|(name, default_value)| {
+            preferences.insert(name.to_string(), default_value);
+        });
+    }
     Ok(())
 }
 

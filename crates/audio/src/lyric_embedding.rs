@@ -8,7 +8,7 @@ use lofty::id3::v2::{
 use lofty::probe::Probe;
 use lofty::tag::{ItemKey, Tag, TagExt, TagType};
 use lofty::TextEncoding;
-use lyrics_core::output_file_naming::{render_output_file_name, render_output_file_stem};
+use lyrics_core::output_file_naming::render_output_file_stem;
 use lyrics_core::song_metadata::{AudioFileFormat, SongMetadata};
 use lyrics_core::song_queue::{AudioEmbeddingTarget, ExportPreferences};
 use lyrics_core::synced_lyrics::{format_lrc, SyncedLyrics};
@@ -38,6 +38,7 @@ pub fn export_song_lyrics(
     if lyrics.lines.is_empty() {
         bail!("cannot export an empty lyric set");
     }
+    let targets = lyric_export_targets(source_path, metadata, preferences)?;
     let backup_path = if preferences.embed_into_audio
         && matches!(
             preferences.audio_embedding_target,
@@ -49,49 +50,102 @@ pub fn export_song_lyrics(
     } else {
         None
     };
-    let embedded_audio_path = if preferences.embed_into_audio {
-        Some(embed_into_audio_target(
-            source_path,
-            metadata,
-            lyrics,
-            preferences,
-        )?)
-    } else {
-        None
-    };
-    let lrc_path = if preferences.write_lrc_files {
-        Some(write_lrc_sidecar(
-            source_path,
-            metadata,
-            lyrics,
-            preferences,
-            embedded_audio_path.as_deref(),
-        )?)
-    } else {
-        None
-    };
+    if let Some(audio_path) = &targets.audio_path {
+        embed_into_audio_target(source_path, audio_path, lyrics)?;
+    }
+    if let Some(lrc_path) = &targets.lrc_path {
+        write_bytes_atomically(lrc_path, format_lrc(lyrics, None).as_bytes())?;
+    }
     Ok(LyricExportResult {
-        embedded_audio_path,
+        embedded_audio_path: targets.audio_path,
         backup_path,
-        lrc_path,
+        lrc_path: targets.lrc_path,
     })
+}
+
+struct LyricExportTargets {
+    audio_path: Option<PathBuf>,
+    lrc_path: Option<PathBuf>,
+}
+
+fn lyric_export_targets(
+    source_path: &Path,
+    metadata: &SongMetadata,
+    preferences: &ExportPreferences,
+) -> Result<LyricExportTargets> {
+    match preferences.audio_embedding_target {
+        AudioEmbeddingTarget::EmbedInPlace => Ok(LyricExportTargets {
+            audio_path: preferences
+                .embed_into_audio
+                .then(|| source_path.to_path_buf()),
+            lrc_path: preferences
+                .write_lrc_files
+                .then(|| source_path.with_extension("lrc")),
+        }),
+        AudioEmbeddingTarget::WriteCopyToDirectory => {
+            let directory = preferences
+                .output_directory
+                .as_ref()
+                .context("no output directory configured")?;
+            std::fs::create_dir_all(directory).with_context(|| {
+                format!("failed to create output directory {}", directory.display())
+            })?;
+            let audio_extension = preferences.embed_into_audio.then(|| {
+                source_path
+                    .extension()
+                    .and_then(|extension| extension.to_str())
+                    .unwrap_or_default()
+            });
+            let lrc_extension = preferences.write_lrc_files.then_some("lrc");
+            let stem = unused_output_file_stem(
+                directory,
+                &render_output_file_stem(
+                    &preferences.output_file_name_pattern,
+                    metadata,
+                    source_path,
+                ),
+                &[audio_extension, lrc_extension]
+                    .into_iter()
+                    .flatten()
+                    .collect::<Vec<_>>(),
+            );
+            let output_path = |extension| directory.join(format!("{stem}.{extension}"));
+            Ok(LyricExportTargets {
+                audio_path: audio_extension.map(output_path),
+                lrc_path: lrc_extension.map(output_path),
+            })
+        }
+    }
+}
+
+fn unused_output_file_stem(directory: &Path, stem: &str, extensions: &[&str]) -> String {
+    let is_unused = |candidate: &String| {
+        extensions.iter().all(|extension| {
+            directory
+                .join(format!("{candidate}.{extension}"))
+                .symlink_metadata()
+                .is_err()
+        })
+    };
+    std::iter::once(stem.to_string())
+        .chain((2..=9999).map(|index| format!("{stem}-{index}")))
+        .find(is_unused)
+        .unwrap_or_else(|| format!("{stem}-{}", Uuid::new_v4()))
 }
 
 fn embed_into_audio_target(
     source_path: &Path,
-    metadata: &SongMetadata,
+    target_path: &Path,
     lyrics: &SyncedLyrics,
-    preferences: &ExportPreferences,
-) -> Result<PathBuf> {
+) -> Result<()> {
     if !AudioFileFormat::from_path(source_path).supports_tag_embedding() {
         bail!(
             "{} does not support standard embedded lyric tags",
             source_path.display()
         );
     }
-    let target_path = embedding_target_path(source_path, metadata, preferences)?;
-    let temporary_path = temporary_neighbor_path(&target_path, "lyrics");
-    let result = (|| -> Result<PathBuf> {
+    let temporary_path = temporary_neighbor_path(target_path, "lyrics");
+    let result = (|| -> Result<()> {
         std::fs::copy(source_path, &temporary_path).with_context(|| {
             format!(
                 "failed to copy {} to staging file {}",
@@ -101,38 +155,12 @@ fn embed_into_audio_target(
         })?;
         write_lyrics_to_file(&temporary_path, source_path, lyrics)?;
         crate::audio_integrity::verify_embedding_integrity(source_path, &temporary_path, lyrics)?;
-        replace_file_atomically(&temporary_path, &target_path)?;
-        Ok(target_path.clone())
+        replace_file_atomically(&temporary_path, target_path)
     })();
     if result.is_err() {
         let _ = std::fs::remove_file(&temporary_path);
     }
     result
-}
-
-fn write_lrc_sidecar(
-    source_path: &Path,
-    metadata: &SongMetadata,
-    lyrics: &SyncedLyrics,
-    preferences: &ExportPreferences,
-    embedded_audio_path: Option<&Path>,
-) -> Result<PathBuf> {
-    let path = if preferences.embed_into_audio {
-        embedded_audio_path
-            .context("embedded audio path missing for sidecar export")?
-            .with_extension("lrc")
-    } else if let Some(directory) = &preferences.output_directory {
-        std::fs::create_dir_all(directory).with_context(|| {
-            format!("failed to create output directory {}", directory.display())
-        })?;
-        let stem =
-            render_output_file_stem(&preferences.output_file_name_pattern, metadata, source_path);
-        unique_output_path(directory.join(format!("{stem}.lrc")))
-    } else {
-        source_path.with_extension("lrc")
-    };
-    write_bytes_atomically(path.as_path(), format_lrc(lyrics, None).as_bytes())?;
-    Ok(path)
 }
 
 fn write_lyrics_to_file(
@@ -214,69 +242,6 @@ fn synchronized_text_frame(lyrics: &SyncedLyrics) -> Result<SynchronizedTextFram
         None,
         content,
     ))
-}
-
-fn embedding_target_path(
-    source_path: &Path,
-    metadata: &SongMetadata,
-    preferences: &ExportPreferences,
-) -> Result<PathBuf> {
-    match preferences.audio_embedding_target {
-        AudioEmbeddingTarget::EmbedInPlace => Ok(source_path.to_path_buf()),
-        AudioEmbeddingTarget::WriteCopyToDirectory => {
-            let directory = preferences
-                .output_directory
-                .as_ref()
-                .context("no output directory configured")?;
-            std::fs::create_dir_all(directory).with_context(|| {
-                format!("failed to create output directory {}", directory.display())
-            })?;
-            if source_path.file_name().is_none() {
-                bail!("source path has no file name");
-            }
-            let file_name = render_output_file_name(
-                &preferences.output_file_name_pattern,
-                metadata,
-                source_path,
-            );
-            Ok(unique_output_path(directory.join(file_name)))
-        }
-    }
-}
-
-fn unique_output_path(candidate: PathBuf) -> PathBuf {
-    if !candidate.exists() {
-        return candidate;
-    }
-    let parent = candidate.parent().map(Path::to_path_buf);
-    let stem = candidate
-        .file_stem()
-        .and_then(|stem| stem.to_str())
-        .unwrap_or("embedded");
-    let extension = candidate
-        .extension()
-        .and_then(|extension| extension.to_str());
-    for index in 2..=9999 {
-        let file_name = match extension {
-            Some(extension) => format!("{stem}-{index}.{extension}"),
-            None => format!("{stem}-{index}"),
-        };
-        let next = match &parent {
-            Some(parent) => parent.join(file_name),
-            None => PathBuf::from(file_name),
-        };
-        if !next.exists() {
-            return next;
-        }
-    }
-    let file_name = match extension {
-        Some(extension) => format!("{stem}-{}.{}", Uuid::new_v4(), extension),
-        None => format!("{stem}-{}", Uuid::new_v4()),
-    };
-    match &parent {
-        Some(parent) => parent.join(file_name),
-        None => PathBuf::from(file_name),
-    }
 }
 
 fn create_backup(source_path: &Path) -> Result<PathBuf> {

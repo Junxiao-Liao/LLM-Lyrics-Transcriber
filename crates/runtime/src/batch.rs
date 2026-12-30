@@ -15,7 +15,7 @@ use lyrics_core::song_queue::{
     resolve_use_chunked_windows, ExportPreferences, GenerationDiagnostics,
     GenerationTranscriptBlockKind, SongQueueItem, SongQueueStatus,
 };
-use lyrics_core::synced_lyrics::{snap_timestamps_to_onsets, SyncedLyrics};
+use lyrics_core::synced_lyrics::SyncedLyrics;
 use std::collections::{HashMap, VecDeque};
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::PathBuf;
@@ -299,8 +299,8 @@ fn process_generation_job(
             .and_then(|inspection| inspection.metadata.duration_milliseconds)
             .or(job.item.metadata.duration_milliseconds)
             .filter(|duration| *duration > 0);
-    let snap_to_onsets = job.item.generation_hints.snap_timestamps_to_onsets;
-    let mut decoded_audio = (inspected_duration_milliseconds.is_none() || snap_to_onsets)
+    let mut decoded_audio = inspected_duration_milliseconds
+        .is_none()
         .then(|| decode_audio_to_mono_samples(&job.item.source_path, 16_000).ok())
         .flatten();
     let mut track_duration_milliseconds = decoded_audio
@@ -325,17 +325,11 @@ fn process_generation_job(
                 track_duration_milliseconds,
             );
     }
-    let audio_activity = (use_chunked_windows || snap_to_onsets)
-        .then(|| {
-            decoded_audio.as_ref().map(|decoded| {
-                analyze_mono_audio_activity(&decoded.samples, decoded.sample_rate_hz)
-            })
-        })
-        .flatten();
     let windows = if use_chunked_windows {
-        let audio_activity = audio_activity
+        let decoded = decoded_audio
             .as_ref()
-            .expect("chunking requires audio activity analysis");
+            .expect("chunking requires decoded audio");
+        let audio_activity = analyze_mono_audio_activity(&decoded.samples, decoded.sample_rate_hz);
         plan_audio_chunks(
             track_duration_milliseconds,
             &audio_activity.active_regions,
@@ -378,7 +372,7 @@ fn process_generation_job(
     let result = {
         let mut event_callback = |event: StreamEvent<'_>| stream_forwarder.push_event(event);
         let event_callback: &mut StreamEventHandler<'_> = &mut event_callback;
-        let transcription_result = if chunked_windows_active {
+        if chunked_windows_active {
             let decoded_audio = decoded_audio
                 .as_ref()
                 .expect("chunking requires decoded audio");
@@ -413,15 +407,7 @@ fn process_generation_job(
                 Some(job.cancellation.as_ref()),
                 Some(event_callback),
             )
-        };
-        transcription_result.map(|lyrics| {
-            if job.item.generation_hints.snap_timestamps_to_onsets {
-                if let Some(activity) = audio_activity.as_ref() {
-                    return snap_timestamps_to_onsets(&lyrics, &activity.onset_milliseconds, 350);
-                }
-            }
-            lyrics
-        })
+        }
     };
     stream_forwarder.flush();
     let lyrics = result.context("audio model transcription failed")?;

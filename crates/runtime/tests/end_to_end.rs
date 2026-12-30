@@ -16,8 +16,8 @@ use lyrics_core::song_queue::{
 };
 use lyrics_core::synced_lyrics::{
     format_lrc, format_lrc_timestamp, format_plain_text, parse_lrc, shift_all_timestamps,
-    shift_timestamps_from_index, snap_timestamps_to_onsets, validate_synced_lyrics,
-    LyricValidationSeverity, SyncedLyricLine, SyncedLyrics,
+    shift_timestamps_from_index, validate_synced_lyrics, LyricValidationSeverity, SyncedLyricLine,
+    SyncedLyrics,
 };
 use lyrics_runtime::api_keys::{ApiKeySource, ResolvedApiKey};
 use lyrics_runtime::audio_api::{
@@ -171,6 +171,7 @@ fn openai_chat_audio_sends_real_audio_bytes_and_returns_lrc() {
     assert_eq!(decoded, original_bytes);
     let request_headers = String::from_utf8_lossy(&request).to_ascii_lowercase();
     assert!(request_headers.contains("authorization: bearer test-key"));
+    assert!(request_headers.contains("user-agent: llm-lyrics-transcriber/"));
     assert!(request_headers.contains("x-title: llm lyrics transcriber"));
     assert!(request_headers
         .contains("http-referer: https://github.com/junxiao-liao/llm-lyrics-transcriber"));
@@ -179,7 +180,7 @@ fn openai_chat_audio_sends_real_audio_bytes_and_returns_lrc() {
         &audio_path,
         &SongMetadata::unknown_for_path(&audio_path),
         &lyrics,
-        &ExportPreferences::default(),
+        &in_place_export_with_backup_and_lrc(),
     )
     .expect("embed transcription in place");
     let backup_path = embedded.backup_path.expect("backup path");
@@ -1238,6 +1239,7 @@ fn export_modes_support_embed_only_lrc_only_and_combined() {
     std::fs::write(&embed_only_path, fixture_bytes).expect("write embed-only fixture");
     let embed_only = ExportPreferences {
         embed_into_audio: true,
+        audio_embedding_target: AudioEmbeddingTarget::EmbedInPlace,
         write_lrc_files: false,
         create_backup_before_in_place_edit: false,
         ..ExportPreferences::default()
@@ -1264,8 +1266,9 @@ fn export_modes_support_embed_only_lrc_only_and_combined() {
     let original_hash = hash(&lrc_only_path);
     let lrc_only = ExportPreferences {
         embed_into_audio: false,
+        audio_embedding_target: AudioEmbeddingTarget::EmbedInPlace,
         write_lrc_files: true,
-        output_directory: None,
+        output_directory: Some(temporary.path().join("unused-output")),
         ..ExportPreferences::default()
     };
     let result = export_song_lyrics(
@@ -2113,7 +2116,7 @@ fn embedding_roundtrip_preserves_readable_lyrics_backup_and_sidecar() {
             },
         ],
     };
-    let preferences = ExportPreferences::default();
+    let preferences = in_place_export_with_backup_and_lrc();
     let result = export_song_lyrics(
         &audio_path,
         &SongMetadata::unknown_for_path(&audio_path),
@@ -2746,7 +2749,7 @@ fn settings_v2_migration_preserves_export_preferences_and_api_key_mode() {
     let loaded = load_settings(&paths);
     assert!(loaded.warning.is_none());
     let settings = loaded.settings;
-    assert_eq!(settings.schema_version, 4);
+    assert_eq!(settings.schema_version, 5);
     assert_eq!(settings.ui.font_scale_percent, 100);
     let preferences = settings.export_preferences;
     assert!(preferences.embed_into_audio);
@@ -3365,7 +3368,6 @@ fn openai_generation_hints_are_transmitted_and_empty_hints_stay_clean() {
         include_track_metadata: true,
         reference_lyrics: Some("歲月無聲\n風雨中抱緊自由".to_string()),
         timestamp_alignment_mode: TimestampAlignmentMode::Auto,
-        snap_timestamps_to_onsets: false,
     };
     let key = test_key();
     transcribe_audio(
@@ -3382,7 +3384,7 @@ fn openai_generation_hints_are_transmitted_and_empty_hints_stay_clean() {
         &profile,
         Some(&key),
         &prepared,
-        Some(&SongGenerationHints::default()),
+        Some(&hints_without_track_metadata()),
         Some(&metadata),
         None,
         None,
@@ -3473,7 +3475,6 @@ fn gemini_generation_hints_are_transmitted_and_empty_hints_stay_clean() {
         include_track_metadata: true,
         reference_lyrics: Some("歲月無聲\n風雨中抱緊自由".to_string()),
         timestamp_alignment_mode: TimestampAlignmentMode::Auto,
-        snap_timestamps_to_onsets: false,
     };
     let key = test_key();
     transcribe_audio(
@@ -3490,7 +3491,7 @@ fn gemini_generation_hints_are_transmitted_and_empty_hints_stay_clean() {
         &profile,
         Some(&key),
         &prepared,
-        Some(&SongGenerationHints::default()),
+        Some(&hints_without_track_metadata()),
         Some(&metadata),
         None,
         None,
@@ -3626,7 +3627,6 @@ fn transcription_api_maps_language_hints_to_multipart_language_field() {
             include_track_metadata: false,
             reference_lyrics: Some("歲月無聲\n風雨中抱緊自由".to_string()),
             timestamp_alignment_mode: TimestampAlignmentMode::Auto,
-            snap_timestamps_to_onsets: false,
         };
         transcribe_audio(
             &profile,
@@ -3691,7 +3691,7 @@ fn transcription_api_maps_language_hints_to_multipart_language_field() {
 }
 
 #[test]
-fn audio_activity_analysis_supports_conservative_onset_snapping() {
+fn audio_activity_analysis_finds_active_regions() {
     let temporary = tempfile::tempdir().expect("temporary directory");
     let audio_path = write_deterministic_wav(
         temporary.path(),
@@ -3716,87 +3716,6 @@ fn audio_activity_analysis_supports_conservative_onset_snapping() {
             <= 250
     );
     assert!(activity.active_regions[1].end_milliseconds.abs_diff(11_000) <= 250);
-    for expected_onset in [2_000_u64, 8_000_u64] {
-        assert!(activity
-            .onset_milliseconds
-            .iter()
-            .any(|onset| onset.abs_diff(expected_onset) <= 250));
-    }
-    let target_onset = activity
-        .onset_milliseconds
-        .iter()
-        .copied()
-        .find(|onset| (2_250..=2_350).contains(onset))
-        .expect("deterministic internal onset");
-    let lyrics = SyncedLyrics {
-        detected_language: None,
-        lines: vec![
-            test_lyric_line(target_onset + 120, "near onset"),
-            test_lyric_line(target_onset + 180, "ordering protected"),
-            test_lyric_line(6_000, "too far"),
-        ],
-    };
-    let snapped = snap_timestamps_to_onsets(&lyrics, &activity.onset_milliseconds, 350);
-    assert_eq!(snapped.lines[0].start_milliseconds, target_onset);
-    assert_eq!(snapped.lines[1].start_milliseconds, target_onset + 180);
-    assert_eq!(snapped.lines[2].start_milliseconds, 6_000);
-    assert!(snapped.lines[0].start_milliseconds < snapped.lines[1].start_milliseconds);
-}
-
-#[test]
-fn batch_opt_in_onset_snapping_adjusts_model_timestamps() {
-    let temporary = tempfile::tempdir().expect("temporary directory");
-    let audio_path = write_deterministic_wav(
-        temporary.path(),
-        "batch-onset-snapping.wav",
-        11_000,
-        &[(2_000, 5_000, 880.0), (8_000, 11_000, 660.0)],
-    );
-    let activity = analyze_audio_activity(&audio_path).expect("analyze audio activity");
-    let target_onset = activity
-        .onset_milliseconds
-        .iter()
-        .copied()
-        .find(|onset| (2_250..=2_350).contains(onset))
-        .expect("deterministic internal onset");
-    let model_timestamp = target_onset + 120;
-    let response_lrc = format!(
-        "{}opt-in snapped lyric",
-        format_lrc_timestamp(model_timestamp)
-    );
-    let (base_url, _requests, server) = start_streaming_mock_server(1, move |_, stream| {
-        write_openai_content_stream(stream, &response_lrc);
-    });
-    let mut profile = ApiProviderProfile::new(ApiProviderPreset::CustomOpenAiChatAudio);
-    profile.base_url = base_url;
-    profile.selected_model_id = "batch-onset-snapping-test".to_string();
-    let mut item = SongQueueItem::new(
-        audio_path,
-        SongMetadata::unknown_for_path(std::path::Path::new("batch-onset-snapping.wav")),
-    );
-    item.generation_hints.snap_timestamps_to_onsets = true;
-    let runner = BatchRunnerHandle::new();
-    let (sender, receiver) = async_channel::unbounded();
-    assert!(runner.start_generation(
-        vec![item],
-        profile,
-        Some(test_key()),
-        1,
-        temporary.path().join("prepared"),
-        sender,
-    ));
-    let events = collect_batch_events(&receiver);
-    let finished_lyrics = events
-        .iter()
-        .find_map(|event| match event {
-            BatchEvent::TranscriptionFinished { lyrics, .. } => Some(lyrics),
-            _ => None,
-        })
-        .expect("onset snapping transcription finished");
-    assert_eq!(finished_lyrics.lines.len(), 1);
-    assert_eq!(finished_lyrics.lines[0].start_milliseconds, target_onset);
-    assert_ne!(finished_lyrics.lines[0].start_milliseconds, model_timestamp);
-    server.join().expect("batch onset snapping server");
 }
 
 #[test]
@@ -4584,12 +4503,6 @@ fn timestamp_shift_transforms_support_from_index_offsets_and_monotonic_validatio
             .any(|issue| issue.severity == LyricValidationSeverity::Error
                 && issue.code == "non-monotonic-timestamp"));
     }
-
-    let adjacent_lines =
-        parse_lrc("[00:01.00]first\n[00:01.20]second").expect("parse adjacent onset fixture");
-    let unsnapped_at_next_line = snap_timestamps_to_onsets(&adjacent_lines, &[1_200], 350);
-    assert_eq!(unsnapped_at_next_line.lines[0].start_milliseconds, 1_000);
-    assert_eq!(unsnapped_at_next_line.lines[1].start_milliseconds, 1_200);
 }
 
 #[test]
@@ -4623,7 +4536,7 @@ fn settings_font_scale_migrates_and_normalizes_schema_v4() {
         .expect("write schema v3 settings");
         let loaded = load_settings(&paths);
         assert!(loaded.warning.is_none());
-        assert_eq!(loaded.settings.schema_version, 4);
+        assert_eq!(loaded.settings.schema_version, 5);
         assert_eq!(loaded.settings.ui.font_scale_percent, expected_percent);
     }
     for (stored_percent, expected_percent) in [(42, 75), (113, 115), (260, 200)] {
@@ -4640,9 +4553,167 @@ fn settings_font_scale_migrates_and_normalizes_schema_v4() {
         .expect("write schema v4 settings");
         let loaded = load_settings(&paths);
         assert!(loaded.warning.is_none());
-        assert_eq!(loaded.settings.schema_version, 4);
+        assert_eq!(loaded.settings.schema_version, 5);
         assert_eq!(loaded.settings.ui.font_scale_percent, expected_percent);
     }
+}
+
+#[test]
+fn new_songs_include_track_metadata_and_export_defaults_only_copy_audio() {
+    let item = SongQueueItem::new(
+        std::path::PathBuf::from("song.mp3"),
+        SongMetadata::unknown_for_path(std::path::Path::new("song.mp3")),
+    );
+    assert!(item.generation_hints.include_track_metadata);
+    assert!(!item.generation_hints.has_any_hint());
+    assert!(hints_without_track_metadata().has_any_hint());
+    let preferences = ExportPreferences::default();
+    assert!(preferences.embed_into_audio);
+    assert!(!preferences.write_lrc_files);
+    assert!(!preferences.create_backup_before_in_place_edit);
+    assert!(preferences.needs_output_directory());
+    assert!(preferences.validate_before_choosing_directory().is_ok());
+    assert!(preferences.validate().is_err());
+    assert!(!in_place_export_with_backup_and_lrc().needs_output_directory());
+}
+
+#[test]
+fn settings_v4_migration_resets_export_choices_and_keeps_everything_else() {
+    let temporary = tempfile::tempdir().expect("temporary directory");
+    let root = temporary.path().join("storage");
+    let paths = AppPaths {
+        storage_mode: StorageMode::Portable,
+        config_dir: root.clone(),
+        state_dir: root.clone(),
+        data_dir: root.clone(),
+        cache_dir: root.join("cache"),
+        logs_dir: root.join("logs"),
+        temp_audio_dir: root.join("cache").join("prepared-audio"),
+        updates_dir: root.join("cache").join("updates"),
+    };
+    paths
+        .ensure_directories()
+        .expect("create settings directories");
+    let profile_id = Uuid::new_v4();
+    let previous_export_directory = temporary.path().join("previous-export");
+    let version_four = json!({
+        "schema_version": 4,
+        "ui": { "language": "SimplifiedChinese", "theme": "Light", "font_scale_percent": 115 },
+        "api_profiles": [{
+            "id": profile_id,
+            "display_name": "Google Gemini",
+            "preset": "GoogleGemini",
+            "protocol": "GoogleGeminiNative",
+            "base_url": "https://generativelanguage.googleapis.com/v1beta",
+            "selected_model_id": "gemini-4-carbon",
+            "request_timeout_seconds": 240,
+            "api_key_persistence": "Encrypted"
+        }],
+        "active_api_profile_id": profile_id,
+        "export_preferences": {
+            "embed_into_audio": false,
+            "audio_embedding_target": "EmbedInPlace",
+            "create_backup_before_in_place_edit": true,
+            "write_lrc_files": true,
+            "output_directory": previous_export_directory,
+            "output_file_name_pattern": "{artist} - {title}"
+        },
+        "playback_volume": 0.5,
+        "max_concurrent_jobs": 3
+    });
+    std::fs::write(
+        paths.settings_file(),
+        serde_json::to_vec(&version_four).expect("serialize schema v4 settings"),
+    )
+    .expect("write schema v4 settings");
+    let loaded = load_settings(&paths);
+    assert!(loaded.warning.is_none());
+    let mut settings = loaded.settings;
+    assert_eq!(settings.schema_version, 5);
+    assert_eq!(
+        settings.export_preferences,
+        ExportPreferences {
+            output_directory: Some(previous_export_directory),
+            output_file_name_pattern: "{artist} - {title}".to_string(),
+            ..ExportPreferences::default()
+        }
+    );
+    assert_eq!(settings.ui.font_scale_percent, 115);
+    assert_eq!(settings.playback_volume, 0.5);
+    assert_eq!(settings.max_concurrent_jobs, 3);
+    let profile = settings.active_api_profile().expect("active profile");
+    assert_eq!(profile.request_timeout_seconds, 240);
+
+    settings.export_preferences.write_lrc_files = true;
+    settings.export_preferences.audio_embedding_target = AudioEmbeddingTarget::EmbedInPlace;
+    save_settings(&paths, &settings).expect("save schema v5 settings");
+    assert_eq!(
+        load_settings(&paths).settings.export_preferences,
+        settings.export_preferences
+    );
+}
+
+#[test]
+fn export_to_a_chosen_folder_never_replaces_existing_files() {
+    let temporary = tempfile::tempdir().expect("temporary directory");
+    let source_directory = temporary.path().join("songs");
+    let output_directory = temporary.path().join("chosen");
+    std::fs::create_dir_all(&source_directory).expect("source directory");
+    std::fs::create_dir_all(&output_directory).expect("output directory");
+    let source_path = source_directory.join("song.mp3");
+    let source_bytes = include_bytes!("fixtures/fixture.mp3").as_slice();
+    std::fs::write(&source_path, source_bytes).expect("write source song");
+    let existing_lrc_path = output_directory.join("song.lrc");
+    std::fs::write(&existing_lrc_path, "someone else's lyrics").expect("write existing lyrics");
+    let lyrics = parse_lrc("[00:00.10]chosen folder lyric").expect("lyrics");
+    let export = |preferences: &ExportPreferences| {
+        export_song_lyrics(
+            &source_path,
+            &SongMetadata::unknown_for_path(&source_path),
+            &lyrics,
+            preferences,
+        )
+        .expect("export to chosen folder")
+    };
+    let audio_and_lrc = ExportPreferences {
+        write_lrc_files: true,
+        output_directory: Some(output_directory.clone()),
+        ..ExportPreferences::default()
+    };
+    let result = export(&audio_and_lrc);
+    assert_eq!(
+        result.embedded_audio_path,
+        Some(output_directory.join("song-2.mp3"))
+    );
+    assert_eq!(result.lrc_path, Some(output_directory.join("song-2.lrc")));
+    assert!(result.backup_path.is_none());
+
+    let lrc_only = ExportPreferences {
+        embed_into_audio: false,
+        ..audio_and_lrc.clone()
+    };
+    let result = export(&lrc_only);
+    assert!(result.embedded_audio_path.is_none());
+    assert_eq!(result.lrc_path, Some(output_directory.join("song-3.lrc")));
+    assert_eq!(
+        std::fs::read_to_string(&existing_lrc_path).expect("read existing lyrics"),
+        "someone else's lyrics"
+    );
+
+    let result = export(&ExportPreferences {
+        write_lrc_files: false,
+        output_directory: Some(source_directory.clone()),
+        ..ExportPreferences::default()
+    });
+    assert_eq!(
+        result.embedded_audio_path,
+        Some(source_directory.join("song-2.mp3"))
+    );
+    assert_eq!(
+        std::fs::read(&source_path).expect("read source song"),
+        source_bytes
+    );
+    assert!(!source_directory.join("song.lrc").exists());
 }
 
 #[test]
@@ -4679,6 +4750,22 @@ fn portable_update_archive_contains_the_renamed_application_binary() {
     );
 }
 
+fn hints_without_track_metadata() -> SongGenerationHints {
+    SongGenerationHints {
+        include_track_metadata: false,
+        ..SongGenerationHints::default()
+    }
+}
+
+fn in_place_export_with_backup_and_lrc() -> ExportPreferences {
+    ExportPreferences {
+        audio_embedding_target: AudioEmbeddingTarget::EmbedInPlace,
+        create_backup_before_in_place_edit: true,
+        write_lrc_files: true,
+        ..ExportPreferences::default()
+    }
+}
+
 fn multipart_form_field(request: &[u8], field_name: &str) -> Option<String> {
     let request_text = String::from_utf8_lossy(request);
     let marker = format!("name=\"{field_name}\"");
@@ -4713,15 +4800,6 @@ fn write_openai_content_stream(stream: &mut TcpStream, content: &str) {
     write_sse_headers(stream);
     write_openai_sse_delta(stream, content);
     write_sse_payload(stream, "[DONE]");
-}
-
-fn test_lyric_line(start_milliseconds: u64, text: &str) -> SyncedLyricLine {
-    SyncedLyricLine {
-        id: Uuid::new_v4(),
-        start_milliseconds,
-        end_milliseconds: None,
-        text: text.to_string(),
-    }
 }
 
 fn write_deterministic_wav(

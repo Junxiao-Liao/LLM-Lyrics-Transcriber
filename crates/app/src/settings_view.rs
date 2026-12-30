@@ -767,10 +767,6 @@ impl LyricsTranscriberApp {
                 self.text("custom-offset-placeholder"),
             ),
             (
-                &self.output_directory_input,
-                self.text("choose-output-folder"),
-            ),
-            (
                 &self.output_file_name_pattern_input,
                 self.text("output-file-name-pattern-placeholder"),
             ),
@@ -802,7 +798,6 @@ impl LyricsTranscriberApp {
             &self.lyric_edit_input,
             &self.lyric_timestamp_input,
             &self.custom_offset_input,
-            &self.output_directory_input,
             &self.output_file_name_pattern_input,
         ] {
             input.update(cx, |input, _cx| {

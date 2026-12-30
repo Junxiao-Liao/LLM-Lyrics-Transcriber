@@ -28,7 +28,6 @@ pub fn analyze_mono_audio_activity(samples: &[f32], sample_rate_hz: u32) -> Audi
         return AudioActivityProfile {
             duration_milliseconds,
             active_regions: Vec::new(),
-            onset_milliseconds: Vec::new(),
         };
     }
     let noise_floor = percentile(&frame_energies, 0.20);
@@ -99,37 +98,9 @@ pub fn analyze_mono_audio_activity(samples: &[f32], sample_rate_hz: u32) -> Audi
                 >= 350
         })
         .collect::<Vec<_>>();
-    let flux_threshold = (noise_floor + dynamic_range * 0.10)
-        .max(energetic_peak * 0.025)
-        .max(0.00001);
-    let mut onset_milliseconds = Vec::new();
-    for index in 1..frame_energies.len() {
-        let increase = frame_energies[index] - frame_energies[index - 1];
-        let onset = index as u64 * frame_milliseconds;
-        let refractory_passed = onset_milliseconds
-            .last()
-            .is_none_or(|last: &u64| onset.saturating_sub(*last) >= 300);
-        if frame_energies[index] >= exit_threshold
-            && increase >= flux_threshold
-            && refractory_passed
-        {
-            onset_milliseconds.push(onset);
-        }
-    }
-    for region in &active_regions {
-        if !onset_milliseconds
-            .iter()
-            .any(|onset| onset.abs_diff(region.start_milliseconds) < 300)
-        {
-            onset_milliseconds.push(region.start_milliseconds);
-        }
-    }
-    onset_milliseconds.sort_unstable();
-    onset_milliseconds.dedup();
     AudioActivityProfile {
         duration_milliseconds,
         active_regions,
-        onset_milliseconds,
     }
 }
 
