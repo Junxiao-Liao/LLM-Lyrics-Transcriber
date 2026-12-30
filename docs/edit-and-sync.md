@@ -14,7 +14,7 @@ Every change can be undone with the button above the lyrics.
 
 Each line starts with its time.
 
-- Drag the time sideways, or scroll over it, to move it a little.
+- Drag the time sideways to move it. Or select the line and scroll over its time.
 - Click the time to type it, for example `01:23.45`.
 
 Are all lines early or late by the same amount? Open the menu on a time and move this line, everything from here on, or all lines.
