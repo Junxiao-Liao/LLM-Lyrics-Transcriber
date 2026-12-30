@@ -9,13 +9,15 @@
 
 ## No models in the list
 
-The list comes from your provider, so it needs a working key and connection. For a custom server, also check the base URL.
+The list comes from your provider, so it needs a working key and connection. For a custom server, also check the address under **Server**. If you know the ID of the model, you can type it in the search field.
+
+OpenRouter models that only work in delayed batches are left out, because the app needs the answer right away.
 
 ## A song fails
 
 Select the song to see the reason, then try again.
 
-- **It takes too long:** raise the timeout in the advanced model settings. You can set up to 3600 seconds.
+- **It takes too long:** open **Advanced** in **Settings** and raise the timeout. You can set up to 3600 seconds.
 - **The song is too large:** use Gemini, which accepts larger uploads.
 - **It has no lyrics:** some models return nothing for instrumental music, or refuse some songs. Try another model.
 
@@ -31,7 +33,7 @@ Choose the language yourself, or add [reference lyrics](transcribe.md#get-better
 
 ## Opus files
 
-You can add Opus files and save lyrics into them, but the app cannot play them. Most models cannot transcribe them here either; OpenAI Transcription and Groq Whisper can, up to 24 MB. For everything else, convert the song to MP3, M4A or FLAC first.
+You can add Opus files and save lyrics into them, but the app cannot play them. Most models cannot transcribe them here either; Whisper on OpenAI or Groq can, up to 24 MB. For everything else, convert the song to MP3, M4A or FLAC first.
 
 ## My music player shows no lyrics
 
@@ -48,7 +50,8 @@ After you move from an older version, macOS may ask if the new app can use a key
 ## My settings or key are gone
 
 - **Portable version:** did you copy the [`data` folder](install.md#move-from-an-older-version) from the old folder?
-- **Session only:** a key stored this way is forgotten when the app closes.
+- **Key kept until the app closes:** choose **On this computer** under **Advanced** in **Settings** to keep it.
+- **Linux, after a restart of the computer:** older versions kept the key in a store that Linux empties. Enter it once more and it stays.
 - **Damaged settings file:** the app starts with fresh settings and keeps the old file in the settings folder, with `corrupt` in its name.
 
 ## Still stuck?

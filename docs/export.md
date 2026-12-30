@@ -10,9 +10,11 @@ The app writes a copy of each song, with the lyrics inside, to that folder. Your
 
 If a file with the same name is already there, the new copy gets a number, such as `Song-2.mp3`.
 
+![The export panel beside the lyrics, with two songs selected](images/export-panel.png)
+
 ## Choose what to save
 
-**Into the audio**
+**Inside the song**
 :   Lyrics are stored inside the song file. Many music players can show them. MP3, WAV and AIFF files get timed lyrics in the standard format for these files, as well as the text. Other formats get the timed text in their lyrics tag.
 
 **`.lrc` file**

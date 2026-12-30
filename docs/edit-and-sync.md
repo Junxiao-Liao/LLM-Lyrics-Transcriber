@@ -2,6 +2,8 @@
 
 Select a song with lyrics. The lyrics are in the center and the player is at the bottom.
 
+![The main screen, with songs on the left, timed lyrics in the center and the player below](images/main-screen.png)
+
 ## Fix the words
 
 - Click a line to select it and jump to that moment in the song.

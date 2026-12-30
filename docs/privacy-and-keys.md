@@ -20,16 +20,16 @@ What the provider does with your data is up to its own terms. Read them before y
 
 | How you use the app | Where the key is |
 | --- | --- |
-| Installed | In the password store of your system: Windows Credential Manager, macOS Keychain, or the keyring on Linux |
-| Installed, but no password store is available | In an encrypted file in the settings folder |
+| Installed on Windows or macOS | In the password store of your system: Windows Credential Manager or macOS Keychain |
+| Installed on Linux, or no password store is available | In an encrypted file in the settings folder |
 | Portable | In an encrypted file in the `data` folder |
-| Key storage set to session only | In memory, until you close the app |
+| **Keep key** set to **Until the app closes** | In memory, until you close the app |
 
 The key that opens the encrypted file is in the same folder. This hides your key from a quick look, not from someone who can copy the whole folder. **Do not share your portable folder after you add a key.**
 
 The app does not write keys to its settings or logs, and it does not send them over an unprotected connection. The only exception is a server on your own computer.
 
-To remove a key, clear it in **Settings**. If you think someone has seen it, also delete it on your provider's website.
+To remove a key, choose the bin beside it in **Settings**. If you think someone has seen it, also delete it on your provider's website.
 
 ## What stays on your computer
 
