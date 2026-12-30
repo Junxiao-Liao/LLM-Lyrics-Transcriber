@@ -1129,6 +1129,35 @@ fn batch_runner_emits_live_stream_chunks_and_isolates_single_song_stop() {
 }
 
 #[test]
+#[cfg(target_os = "linux")]
+fn installed_linux_app_keeps_api_keys_in_a_file_that_survives_a_restart() {
+    let temporary = tempfile::tempdir().expect("temporary directory");
+    let root = temporary.path().join("storage");
+    let paths = AppPaths {
+        storage_mode: StorageMode::Installed,
+        config_dir: root.clone(),
+        state_dir: root.clone(),
+        data_dir: root.clone(),
+        cache_dir: root.join("cache"),
+        logs_dir: root.join("logs"),
+        temp_audio_dir: root.join("cache").join("prepared-audio"),
+        updates_dir: root.join("cache").join("updates"),
+    };
+    paths.ensure_directories().expect("create test directories");
+    let profile_id = Uuid::new_v4();
+    let secret = "sk-test-secret-e2e9";
+    secret_store::store_profile_api_key(&paths, profile_id, secret).expect("store API key");
+    assert!(lyrics_storage::encrypted_vault::vault_file_path(&paths).is_file());
+    assert_eq!(
+        secret_store::load_profile_api_key(&paths, profile_id).expect("load API key"),
+        Some((
+            secret.to_string(),
+            secret_store::SecretStorageBackend::EncryptedLocalVault
+        ))
+    );
+}
+
+#[test]
 fn encrypted_local_vault_roundtrip_hides_plaintext_and_rejects_tampering() {
     let temporary = tempfile::tempdir().expect("temporary directory");
     let root = temporary.path().join("storage");

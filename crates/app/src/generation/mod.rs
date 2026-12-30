@@ -4,10 +4,10 @@ mod options_panel;
 mod problem;
 mod transcript;
 
-pub(crate) use problem::FailureRemedy;
+pub(crate) use problem::{readable_failure_reason, FailureRemedy};
 pub(crate) use transcript::{answer_text, reasoning_text};
 
-use crate::application::{AppScreen, BackgroundEvent, LyricsTranscriberApp};
+use crate::application::{BackgroundEvent, LyricsTranscriberApp};
 use crate::notifications::NotificationKind;
 use gpui::Context;
 use lyrics_core::song_queue::{SongQueueItem, SongQueueStatus};
@@ -66,9 +66,9 @@ impl LyricsTranscriberApp {
         }
         let Some(profile) = self
             .active_profile()
-            .filter(|profile| self.profile_ready_for_generation(profile, cx))
+            .filter(|_| self.model_connection_is_ready())
         else {
-            self.show_screen(AppScreen::ModelsApi, cx);
+            self.open_model_setup(cx);
             return;
         };
         let songs = self
@@ -98,7 +98,7 @@ impl LyricsTranscriberApp {
             self.select_song(song_ids[0], cx);
         }
         self.sync_reference_lyrics_text(cx);
-        let api_key = self.resolved_api_key(&profile, cx);
+        let api_key = self.resolved_api_key(&profile);
         let started = self.batch_runner.start_generation(
             songs,
             profile,

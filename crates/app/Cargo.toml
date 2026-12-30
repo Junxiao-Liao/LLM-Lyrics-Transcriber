@@ -17,6 +17,7 @@ uuid.workspace = true
 gpui = "0.3.0"
 gpui_platform = { version = "0.3.0", default-features = false, features = ["font-kit", "wayland", "x11"] }
 rfd = "0.18.0"
+serde_json.workspace = true
 unicode-segmentation = "1.12"
 
 [target.'cfg(windows)'.build-dependencies]

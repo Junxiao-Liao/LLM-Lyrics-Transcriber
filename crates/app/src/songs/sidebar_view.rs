@@ -348,7 +348,7 @@ impl LyricsTranscriberApp {
     }
 
     fn sidebar_footer(&self, theme: Theme, compact: bool, cx: &mut Context<Self>) -> AnyElement {
-        let model_ready = self.active_profile_ready_for_generation(cx);
+        let model_ready = self.model_connection_is_ready();
         let model_label = self
             .active_profile()
             .map(|profile| profile.selected_model_id)
@@ -419,7 +419,13 @@ impl LyricsTranscriberApp {
                     model_button,
                     theme,
                     true,
-                    cx.listener(|this, _, _, cx| this.show_screen(AppScreen::ModelsApi, cx)),
+                    cx.listener(move |this, _, _, cx| {
+                        if model_ready {
+                            this.show_screen(AppScreen::Settings, cx)
+                        } else {
+                            this.open_model_setup(cx)
+                        }
+                    }),
                 ))
             })
             .into_any_element()

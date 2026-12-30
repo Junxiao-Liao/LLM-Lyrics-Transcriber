@@ -48,7 +48,7 @@ impl LyricsTranscriberApp {
         if request.is_empty()
             || self.work_is_running()
             || !self.active_model_can_refine()
-            || !self.active_profile_ready_for_generation(cx)
+            || !self.model_connection_is_ready()
         {
             return;
         }
@@ -66,7 +66,7 @@ impl LyricsTranscriberApp {
             song,
             current_lyrics,
             request: request.clone(),
-            api_key: self.resolved_api_key(&profile, cx),
+            api_key: self.resolved_api_key(&profile),
             profile,
             temporary_audio_directory: self.paths.temp_audio_dir.clone(),
             generation: self.refinement_generation,

@@ -1,11 +1,12 @@
 use crate::app_paths::{AppPaths, StorageMode};
 use crate::encrypted_vault::{
-    delete_secret, inspect_secret, load_secret, masked_api_key_fingerprint, store_secret,
+    delete_secret, load_secret, masked_api_key_fingerprint, store_secret,
 };
 use anyhow::{Context, Result};
 use uuid::Uuid;
 
 const SERVICE_NAME: &str = "lyrics-generator";
+const SYSTEM_KEYCHAIN_SURVIVES_RESTART: bool = !cfg!(target_os = "linux");
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SecretStorageBackend {
@@ -31,6 +32,13 @@ pub fn store_profile_api_key(
     if matches!(paths.storage_mode, StorageMode::Portable) {
         return store_in_encrypted_vault(paths, profile_id, api_key);
     }
+    if !SYSTEM_KEYCHAIN_SURVIVES_RESTART {
+        let saved = store_in_encrypted_vault(paths, profile_id, api_key)?;
+        if let Ok(entry) = keychain_entry(profile_id) {
+            let _ = entry.delete_credential();
+        }
+        return Ok(saved);
+    }
     if let Ok(entry) = keychain_entry(profile_id) {
         let stored = entry.set_password(api_key).is_ok()
             && entry.get_password().ok().as_deref() == Some(api_key);
@@ -54,7 +62,14 @@ pub fn load_profile_api_key(
         if let Ok(entry) = keychain_entry(profile_id) {
             match entry.get_password() {
                 Ok(secret) if !secret.is_empty() => {
-                    return Ok(Some((secret, SecretStorageBackend::OsKeychain)))
+                    let backend = if SYSTEM_KEYCHAIN_SURVIVES_RESTART {
+                        SecretStorageBackend::OsKeychain
+                    } else {
+                        store_profile_api_key(paths, profile_id, &secret)
+                            .map(|saved| saved.backend)
+                            .unwrap_or(SecretStorageBackend::OsKeychain)
+                    };
+                    return Ok(Some((secret, backend)));
                 }
                 Ok(_) => {}
                 Err(keyring::Error::NoEntry) => {}
@@ -64,28 +79,6 @@ pub fn load_profile_api_key(
     }
     Ok(load_secret(paths, profile_id)?
         .map(|secret| (secret, SecretStorageBackend::EncryptedLocalVault)))
-}
-
-pub fn inspect_saved_api_key(paths: &AppPaths, profile_id: Uuid) -> Option<SavedApiKeyInfo> {
-    if !matches!(paths.storage_mode, StorageMode::Portable) {
-        if let Ok(entry) = keychain_entry(profile_id) {
-            if let Ok(secret) = entry.get_password() {
-                if !secret.is_empty() {
-                    return Some(SavedApiKeyInfo {
-                        backend: SecretStorageBackend::OsKeychain,
-                        masked_fingerprint: masked_api_key_fingerprint(&secret),
-                    });
-                }
-            }
-        }
-    }
-    inspect_secret(paths, profile_id)
-        .ok()
-        .flatten()
-        .map(|masked_fingerprint| SavedApiKeyInfo {
-            backend: SecretStorageBackend::EncryptedLocalVault,
-            masked_fingerprint,
-        })
 }
 
 pub fn delete_profile_api_key(paths: &AppPaths, profile_id: Uuid) -> Result<()> {

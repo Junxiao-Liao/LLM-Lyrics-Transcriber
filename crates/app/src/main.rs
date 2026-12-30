@@ -7,6 +7,7 @@ mod generation;
 mod icons;
 mod lyrics;
 mod main_screen;
+mod model_connection;
 mod notifications;
 mod playback;
 mod refinement;

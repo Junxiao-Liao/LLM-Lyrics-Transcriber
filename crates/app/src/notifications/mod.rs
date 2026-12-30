@@ -19,6 +19,7 @@ pub(crate) enum NotificationKind {
 #[derive(Clone, Debug)]
 pub(crate) enum NotificationAction {
     RestoreRemovedSongs,
+    RestoreRemovedProviderProfile,
     OpenFolder(PathBuf),
     CopyText(String),
 }
@@ -94,6 +95,7 @@ impl LyricsTranscriberApp {
             .saturating_sub(MAXIMUM_VISIBLE_NOTIFICATIONS);
         for dropped in self.notifications.drain(..overflow) {
             self.removed_songs.remove(&dropped.id);
+            self.model_connection.removed_profiles.remove(&dropped.id);
         }
         cx.spawn(async move |this, cx| {
             cx.background_executor().timer(visible_duration).await;
@@ -108,6 +110,7 @@ impl LyricsTranscriberApp {
         self.notifications
             .retain(|notification| notification.id != id);
         self.removed_songs.remove(&id);
+        self.model_connection.removed_profiles.remove(&id);
         cx.notify();
     }
 
@@ -119,6 +122,9 @@ impl LyricsTranscriberApp {
     ) {
         match action {
             NotificationAction::RestoreRemovedSongs => self.restore_removed_songs(id, cx),
+            NotificationAction::RestoreRemovedProviderProfile => {
+                self.restore_removed_provider_profile(id, cx)
+            }
             NotificationAction::OpenFolder(path) => self.open_storage_path(path, cx),
             NotificationAction::CopyText(text) => {
                 cx.write_to_clipboard(ClipboardItem::new_string(text))
@@ -162,7 +168,8 @@ impl LyricsTranscriberApp {
         let color = notification.kind.color(theme);
         let action_button = notification.action.clone().map(|action| {
             let label_key = match &action {
-                NotificationAction::RestoreRemovedSongs => "undo",
+                NotificationAction::RestoreRemovedSongs
+                | NotificationAction::RestoreRemovedProviderProfile => "undo",
                 NotificationAction::OpenFolder(_) => "open-folder",
                 NotificationAction::CopyText(_) => "copy-path",
             };

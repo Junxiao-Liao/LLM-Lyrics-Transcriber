@@ -1,6 +1,6 @@
-mod models_view;
-mod provider_profiles;
+mod general_settings_view;
 mod settings_screen;
-mod settings_view;
+mod storage_settings_view;
 mod stored_settings;
+mod update_settings_view;
 mod updates;

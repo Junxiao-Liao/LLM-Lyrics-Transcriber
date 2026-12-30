@@ -3266,6 +3266,7 @@ dependencies = [
  "lyrics_runtime",
  "lyrics_storage",
  "rfd",
+ "serde_json",
  "unicode-segmentation",
  "uuid",
  "winresource",

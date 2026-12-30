@@ -1,6 +1,6 @@
 use crate::application::{AppScreen, LyricsTranscriberApp};
 use crate::controls::{body_text, button_with_icon, caption_text, ButtonTone};
-use crate::generation::FailureRemedy;
+use crate::generation::{readable_failure_reason, FailureRemedy};
 use crate::icons::{icon, turning_ring, Icon};
 use crate::theme::{with_alpha, Theme};
 use gpui::{div, prelude::*, px, AnyElement, Context};
@@ -151,7 +151,7 @@ impl LyricsTranscriberApp {
                             }),
                         )),
                 )
-                .child(caption_text(theme, error.clone()).line_clamp(4))
+                .child(caption_text(theme, readable_failure_reason(error)).line_clamp(4))
                 .when(key_rejected, |element| {
                     element.child(button_with_icon(
                         theme,
@@ -160,7 +160,7 @@ impl LyricsTranscriberApp {
                         self.text("check-api-key"),
                         ButtonTone::Secondary,
                         true,
-                        cx.listener(|this, _, _, cx| this.show_screen(AppScreen::ModelsApi, cx)),
+                        cx.listener(|this, _, window, cx| this.edit_api_key(window, cx)),
                     ))
                 })
                 .into_any_element(),
@@ -180,7 +180,7 @@ impl LyricsTranscriberApp {
                 self.text("change-model"),
                 ButtonTone::Secondary,
                 true,
-                cx.listener(|this, _, _, cx| this.show_screen(AppScreen::ModelsApi, cx)),
+                cx.listener(|this, _, _, cx| this.show_screen(AppScreen::Settings, cx)),
             ))
             .into_any_element()
     }

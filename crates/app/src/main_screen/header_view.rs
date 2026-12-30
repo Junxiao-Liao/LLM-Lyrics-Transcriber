@@ -18,12 +18,21 @@ impl LyricsTranscriberApp {
             .gap_3()
             .border_b_1()
             .border_color(theme.border_subtle)
-            .child(self.song_heading(theme))
-            .children(
-                self.selected_song()
-                    .map(|_| self.song_tool_buttons(theme, cx)),
-            )
-            .child(self.main_action_buttons(theme, cx))
+            .map(|header| {
+                if self.model_connection.setup_step.is_some() {
+                    header
+                        .justify_end()
+                        .child(self.setup_language_choice(theme, cx))
+                } else {
+                    header
+                        .child(self.song_heading(theme))
+                        .children(
+                            self.selected_song()
+                                .map(|_| self.song_tool_buttons(theme, cx)),
+                        )
+                        .child(self.main_action_buttons(theme, cx))
+                }
+            })
             .into_any_element()
     }
 

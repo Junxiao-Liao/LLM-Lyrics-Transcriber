@@ -17,7 +17,7 @@ impl Render for LyricsTranscriberApp {
         let theme = self.theme(window);
         let screen = match self.active_screen {
             AppScreen::Main => self.main_screen(theme, window, cx),
-            AppScreen::ModelsApi | AppScreen::Settings => self.settings_screen(theme, cx),
+            AppScreen::Settings => self.settings_screen(theme, cx),
         };
         let root = div()
             .id("application")
@@ -94,7 +94,9 @@ impl LyricsTranscriberApp {
             .flex()
             .flex_col()
             .child(self.song_header(theme, cx));
-        let center = if self.songs.is_empty() {
+        let center = if let Some(step) = self.model_connection.setup_step {
+            center.child(self.model_setup_view(theme, step, cx))
+        } else if self.songs.is_empty() {
             center.child(self.empty_view(theme, cx))
         } else {
             let narrow_player = window_width - sidebar_width(theme, compact)

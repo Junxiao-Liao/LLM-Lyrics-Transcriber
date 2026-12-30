@@ -7,91 +7,127 @@ use std::time::Duration;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Icon {
-    AddNote,
     AddFolder,
+    AddNote,
+    ArrowLeft,
     ArrowRight,
     Bin,
+    Bolt,
+    Branches,
     Bubble,
     Check,
     CheckCircle,
     ChevronDown,
     ChevronRight,
     Circle,
+    Clock,
     ClockShift,
+    Cloud,
+    Contrast,
     Copy,
     ExclamationCircle,
     ExportedCircle,
     ExportTray,
     ExternalLink,
+    Eye,
+    EyeOff,
     FileText,
     Folder,
     FolderCopy,
+    FourPointStar,
     Gear,
     Globe,
+    Hexagon,
     Key,
+    Layers,
     LineBelow,
     Loader,
+    Lock,
     MusicNote,
     Pause,
     Pencil,
     Play,
     Playhead,
     Redo,
+    Refresh,
     Rewind,
     Scroll,
+    Search,
+    Server,
     Sliders,
     Sparkles,
+    Star,
     Stop,
     Tap,
+    TextSize,
     Undo,
     Volume,
     VolumeOff,
     Warning,
+    Waveform,
     X,
 }
 
 impl Icon {
     const ALL: &'static [Self] = &[
-        Self::AddNote,
         Self::AddFolder,
+        Self::AddNote,
+        Self::ArrowLeft,
         Self::ArrowRight,
         Self::Bin,
+        Self::Bolt,
+        Self::Branches,
         Self::Bubble,
         Self::Check,
         Self::CheckCircle,
         Self::ChevronDown,
         Self::ChevronRight,
         Self::Circle,
+        Self::Clock,
         Self::ClockShift,
+        Self::Cloud,
+        Self::Contrast,
         Self::Copy,
         Self::ExclamationCircle,
         Self::ExportedCircle,
         Self::ExportTray,
         Self::ExternalLink,
+        Self::Eye,
+        Self::EyeOff,
         Self::FileText,
         Self::Folder,
         Self::FolderCopy,
+        Self::FourPointStar,
         Self::Gear,
         Self::Globe,
+        Self::Hexagon,
         Self::Key,
+        Self::Layers,
         Self::LineBelow,
         Self::Loader,
+        Self::Lock,
         Self::MusicNote,
         Self::Pause,
         Self::Pencil,
         Self::Play,
         Self::Playhead,
         Self::Redo,
+        Self::Refresh,
         Self::Rewind,
         Self::Scroll,
+        Self::Search,
+        Self::Server,
         Self::Sliders,
         Self::Sparkles,
+        Self::Star,
         Self::Stop,
         Self::Tap,
+        Self::TextSize,
         Self::Undo,
         Self::Volume,
         Self::VolumeOff,
         Self::Warning,
+        Self::Waveform,
         Self::X,
     ];
 
@@ -101,12 +137,60 @@ impl Icon {
 
     fn shapes(self) -> &'static str {
         match self {
+            Self::Bolt => r#"<path d="M13 2.5L5 13.5h6l-1 8 8.5-11.5H12z"/>"#,
+            Self::Branches => {
+                r#"<circle cx="5" cy="12" r="2.2"/><circle cx="19" cy="5" r="2.2"/><circle cx="19" cy="12" r="2.2"/><circle cx="19" cy="19" r="2.2"/><path d="M7.2 12h9.6M7 11c4 0 4-6 9.8-6M7 13c4 0 4 6 9.8 6"/>"#
+            }
+            Self::Clock => r#"<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/>"#,
+            Self::Cloud => {
+                r#"<path d="M7 19a4.5 4.5 0 0 1-.6-9 6 6 0 0 1 11.5 1.2A4 4 0 0 1 17.5 19z"/>"#
+            }
+            Self::Contrast => {
+                r#"<circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 1 0 18z" fill="currentColor"/>"#
+            }
+            Self::Eye => {
+                r#"<path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="3"/>"#
+            }
+            Self::EyeOff => {
+                r#"<path d="M4 4l16 16M9.5 6a9 9 0 0 1 2.5-.4c6 0 9.500 6.400 9.500 6.400a16 16 0 0 1-3 3.600M6 8a16 16 0 0 0-3.500 4S6 18.500 12 18.500a9 9 0 0 0 3.600-.8M10 10a3 3 0 0 0 4 4"/>"#
+            }
+            Self::FourPointStar => {
+                r#"<path d="M12 2.500c1 5.800 3.700 8.500 9.500 9.500-5.800 1-8.500 3.700-9.500 9.500-1-5.800-3.700-8.500-9.500-9.500 5.800-1 8.500-3.700 9.500-9.500z"/>"#
+            }
+            Self::Hexagon => {
+                r#"<path d="M12 2.800l8 4.600v9.200l-8 4.600-8-4.600V7.400zM12 8.200l3.300 1.900v3.800L12 15.800l-3.300-1.900v-3.800z"/>"#
+            }
+            Self::Layers => {
+                r#"<path d="M12 3.500l9 4.500-9 4.500L3 8zM3.500 12.500l8.500 4.200 8.500-4.200M3.500 16.500l8.500 4.200 8.500-4.200"/>"#
+            }
+            Self::Lock => {
+                r#"<rect x="5" y="10.500" width="14" height="10" rx="2"/><path d="M8 10.500V7.500a4 4 0 0 1 8 0v3"/>"#
+            }
+            Self::Refresh => {
+                r#"<path d="M20 5v5h-5M4 19v-5h5M19.500 10A8 8 0 0 0 5.500 7.500M4.500 14a8 8 0 0 0 14 2.500"/>"#
+            }
+            Self::Search => {
+                r#"<circle cx="10.500" cy="10.500" r="6.500"/><path d="M15.500 15.500L21 21"/>"#
+            }
+            Self::Server => {
+                r#"<rect x="3.500" y="4" width="17" height="7" rx="2"/><rect x="3.500" y="13" width="17" height="7" rx="2"/><path d="M7 7.500h.1M7 16.500h.1M11 7.500h6M11 16.500h6"/>"#
+            }
+            Self::Star => {
+                r#"<path fill="currentColor" d="M12 3.200l2.700 5.700 6.100.8-4.500 4.300 1.100 6.200L12 17.200l-5.400 3 1.100-6.200L3.200 9.700l6.100-.8z"/>"#
+            }
+            Self::TextSize => {
+                r#"<path d="M2.500 19L8 6l5.500 13M4.500 14.500h7M14.500 19l3.500-8.500 3.500 8.500M15.800 16h4.400"/>"#
+            }
+            Self::Waveform => {
+                r#"<path d="M3.500 10v4M7.750 6.500v11M12 3.500v17M16.250 7.500v9M20.500 10v4"/>"#
+            }
             Self::AddNote => {
                 r#"<path d="M8 17V5l7-1.5V8M20 16h-6M17 13v6"/><circle cx="5.5" cy="17" r="2.5"/>"#
             }
             Self::AddFolder => {
                 r#"<path d="M21 11V9a2 2 0 0 0-2-2h-7l-2-3H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h7M15 17h6M18 14v6"/>"#
             }
+            Self::ArrowLeft => r#"<path d="M20 12H4M10 6l-6 6 6 6"/>"#,
             Self::ArrowRight => r#"<path d="M4 12h16M14 6l6 6-6 6"/>"#,
             Self::Bin => r#"<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5"/>"#,
             Self::Bubble => {

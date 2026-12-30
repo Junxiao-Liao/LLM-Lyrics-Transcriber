@@ -17,10 +17,11 @@ pub(crate) enum BackgroundEvent {
         result: Result<(), String>,
     },
     ModelDiscoveryFinished {
-        profile_id: Uuid,
+        request_number: u64,
         result: Result<Vec<AudioModelDescriptor>, String>,
     },
     ConnectionTestFinished {
+        request_number: u64,
         result: Result<ConnectionTestResult, String>,
     },
     RefinementStreamChunk {
@@ -63,12 +64,14 @@ impl LyricsTranscriberApp {
             BackgroundEvent::StoragePathOpenFinished { path, result } => {
                 self.finish_opening_storage_path(path, result, cx)
             }
-            BackgroundEvent::ModelDiscoveryFinished { profile_id, result } => {
-                self.finish_model_discovery(profile_id, result, cx)
-            }
-            BackgroundEvent::ConnectionTestFinished { result } => {
-                self.finish_connection_test(result, cx)
-            }
+            BackgroundEvent::ModelDiscoveryFinished {
+                request_number,
+                result,
+            } => self.finish_model_discovery(request_number, result, cx),
+            BackgroundEvent::ConnectionTestFinished {
+                request_number,
+                result,
+            } => self.finish_connection_test(request_number, result, cx),
             BackgroundEvent::RefinementStreamChunk {
                 song_id,
                 generation,

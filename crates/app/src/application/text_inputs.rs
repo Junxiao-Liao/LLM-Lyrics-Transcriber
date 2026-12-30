@@ -5,10 +5,9 @@ use gpui::{App, AppContext, Context, Entity, WindowAppearance};
 use lyrics_storage::app_settings::font_scale_multiplier;
 
 pub(crate) struct ApplicationTextInputs {
-    pub(crate) api_endpoint: Entity<TextInput>,
+    pub(crate) server_address: Entity<TextInput>,
     pub(crate) api_key: Entity<TextInput>,
-    pub(crate) model_id: Entity<TextInput>,
-    pub(crate) model_filter: Entity<TextInput>,
+    pub(crate) model_search: Entity<TextInput>,
     pub(crate) request_timeout: Entity<TextInput>,
     pub(crate) refinement_request: Entity<TextInput>,
     pub(crate) reference_lyrics: Entity<TextInput>,
@@ -22,10 +21,9 @@ impl ApplicationTextInputs {
     pub(crate) fn new(cx: &mut App) -> Self {
         let single_line = |cx: &mut App| cx.new(|cx| TextInput::new(cx, "", ""));
         Self {
-            api_endpoint: single_line(cx),
+            server_address: single_line(cx),
             api_key: cx.new(|cx| TextInput::new_masked(cx, "", "")),
-            model_id: single_line(cx),
-            model_filter: single_line(cx),
+            model_search: single_line(cx),
             request_timeout: single_line(cx),
             refinement_request: cx.new(|cx| TextInput::new_message(cx, "", "")),
             reference_lyrics: cx.new(|cx| TextInput::new_multiline(cx, "", "")),
@@ -38,12 +36,11 @@ impl ApplicationTextInputs {
         }
     }
 
-    pub(crate) fn all(&self) -> [&Entity<TextInput>; 11] {
+    pub(crate) fn all(&self) -> [&Entity<TextInput>; 10] {
         [
-            &self.api_endpoint,
+            &self.server_address,
             &self.api_key,
-            &self.model_id,
-            &self.model_filter,
+            &self.model_search,
             &self.request_timeout,
             &self.refinement_request,
             &self.reference_lyrics,
@@ -58,10 +55,11 @@ impl ApplicationTextInputs {
 impl LyricsTranscriberApp {
     pub(crate) fn apply_input_placeholders(&mut self, cx: &mut Context<Self>) {
         let placeholders = [
-            (&self.text_inputs.api_endpoint, "endpoint-placeholder"),
-            (&self.text_inputs.api_key, "api-key-placeholder"),
-            (&self.text_inputs.model_id, "model-id-placeholder"),
-            (&self.text_inputs.model_filter, "search-models"),
+            (
+                &self.text_inputs.server_address,
+                "server-address-placeholder",
+            ),
+            (&self.text_inputs.model_search, "search-models"),
             (
                 &self.text_inputs.request_timeout,
                 "request-timeout-placeholder",
@@ -84,6 +82,7 @@ impl LyricsTranscriberApp {
             let placeholder = self.text(placeholder_key);
             input.update(cx, |input, _| input.set_placeholder(placeholder));
         }
+        self.show_api_key_placeholder(cx);
     }
 
     pub(crate) fn apply_input_theme(&mut self, cx: &mut Context<Self>) {

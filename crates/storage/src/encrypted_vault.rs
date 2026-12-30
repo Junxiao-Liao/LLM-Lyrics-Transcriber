@@ -132,16 +132,6 @@ pub fn load_secret(paths: &AppPaths, profile_id: Uuid) -> Result<Option<String>>
     Ok(Some(secret.to_string()))
 }
 
-pub fn inspect_secret(paths: &AppPaths, profile_id: Uuid) -> Result<Option<String>> {
-    let Some(vault) = load_vault(paths)? else {
-        return Ok(None);
-    };
-    Ok(vault
-        .entries
-        .get(&profile_id.to_string())
-        .map(|entry| entry.fingerprint.clone()))
-}
-
 pub fn delete_secret(paths: &AppPaths, profile_id: Uuid) -> Result<()> {
     let Some(mut vault) = load_vault(paths)? else {
         return Ok(());

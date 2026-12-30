@@ -1,214 +1,13 @@
 use crate::application::{BackgroundEvent, LyricsTranscriberApp};
-use crate::controls::{body_text, button_with_handler, caption_text, switch, ButtonTone};
-use crate::notifications::NotificationKind;
-use crate::settings::settings_view::{setting_row, settings_panel};
-use crate::theme::Theme;
-use gpui::{div, prelude::*, px, AnyElement, Context};
+use crate::notifications::{NotificationAction, NotificationKind};
+use gpui::Context;
 use lyrics_runtime::updater::{
     check_for_updates, install_verified_update, AvailableUpdate, UpdateInstallOutcome,
     VerifiedUpdateDownload,
 };
-use lyrics_storage::app_paths::{open_url, StorageMode};
+use lyrics_storage::app_paths::StorageMode;
 
 impl LyricsTranscriberApp {
-    pub(super) fn update_settings(&mut self, theme: Theme, cx: &mut Context<Self>) -> AnyElement {
-        settings_panel(theme, self.text("updates"))
-            .child(caption_text(
-                theme,
-                format!(
-                    "{}: {}",
-                    self.text("current-version"),
-                    env!("CARGO_PKG_VERSION")
-                ),
-            ))
-            .child(setting_row(
-                theme,
-                self.text("check-on-startup"),
-                switch(
-                    theme,
-                    "update-check-on-startup",
-                    self.settings.updates.check_updates_on_startup,
-                    true,
-                    cx.listener(|this, _, _, cx| {
-                        this.settings.updates.check_updates_on_startup =
-                            !this.settings.updates.check_updates_on_startup;
-                        this.persist_settings(cx);
-                        cx.notify();
-                    }),
-                )
-                .into_any_element(),
-            ))
-            .child(setting_row(
-                theme,
-                self.text("include-prereleases"),
-                switch(
-                    theme,
-                    "update-include-prereleases",
-                    self.settings.updates.include_prereleases,
-                    true,
-                    cx.listener(|this, _, _, cx| {
-                        this.settings.updates.include_prereleases =
-                            !this.settings.updates.include_prereleases;
-                        this.persist_settings(cx);
-                        cx.notify();
-                    }),
-                )
-                .into_any_element(),
-            ))
-            .when_some(self.available_update.clone(), |element, update| {
-                element.child(
-                    div()
-                        .p_3()
-                        .rounded(px(8.0))
-                        .bg(crate::theme::with_alpha(theme.accent_text, 0.1))
-                        .flex()
-                        .flex_col()
-                        .gap_2()
-                        .child(body_text(
-                            theme,
-                            format!(
-                                "{} {}{}",
-                                self.text("update-available"),
-                                update.version,
-                                if update.prerelease {
-                                    format!(" · {}", self.text("prerelease"))
-                                } else {
-                                    String::new()
-                                }
-                            ),
-                        ))
-                        .when_some(update.notes.clone(), |element, notes| {
-                            element
-                                .child(caption_text(theme, self.text("release-notes")))
-                                .child(caption_text(
-                                    theme,
-                                    notes.chars().take(500).collect::<String>(),
-                                ))
-                        })
-                        .when(update.asset.is_none(), |element| {
-                            element.child(caption_text(theme, self.text("manual-update-required")))
-                        })
-                        .child(
-                            div()
-                                .flex()
-                                .flex_wrap()
-                                .gap_2()
-                                .child(button_with_handler(
-                                    theme,
-                                    if self.update_download_running {
-                                        self.text("download-progress")
-                                    } else {
-                                        self.text("download-install")
-                                    },
-                                    ButtonTone::Primary,
-                                    update.asset.is_some() && !self.update_download_running,
-                                    cx.listener(|this, _, _, cx| {
-                                        this.download_available_update(cx)
-                                    }),
-                                ))
-                                .child(button_with_handler(
-                                    theme,
-                                    self.text("skip-version"),
-                                    ButtonTone::Ghost,
-                                    true,
-                                    cx.listener(|this, _, _, cx| this.skip_available_version(cx)),
-                                ))
-                                .child(button_with_handler(
-                                    theme,
-                                    self.text("later"),
-                                    ButtonTone::Ghost,
-                                    true,
-                                    cx.listener(|this, _, _, cx| {
-                                        this.available_update = None;
-                                        cx.notify();
-                                    }),
-                                ))
-                                .child(button_with_handler(
-                                    theme,
-                                    self.text("open-release-page"),
-                                    ButtonTone::Ghost,
-                                    true,
-                                    cx.listener(move |this, _, _, cx| {
-                                        if let Err(error) = open_url(&update.release_url) {
-                                            this.notify_user(
-                                                NotificationKind::Error,
-                                                error.to_string(),
-                                                cx,
-                                            );
-                                        }
-                                    }),
-                                )),
-                        ),
-                )
-            })
-            .when_some(
-                self.update_download_progress,
-                |element, (downloaded, total)| {
-                    element.child(
-                        div()
-                            .flex()
-                            .flex_wrap()
-                            .items_center()
-                            .gap_2()
-                            .child(caption_text(
-                                theme,
-                                format!(
-                                    "{} {:.1}%",
-                                    if total > 0 && downloaded >= total {
-                                        self.text("verifying-update")
-                                    } else {
-                                        self.text("download-progress")
-                                    },
-                                    if total > 0 {
-                                        downloaded as f32 * 100.0 / total as f32
-                                    } else {
-                                        0.0
-                                    }
-                                ),
-                            ))
-                            .child(button_with_handler(
-                                theme,
-                                self.text("cancel"),
-                                ButtonTone::Ghost,
-                                true,
-                                cx.listener(|this, _, _, cx| {
-                                    if let Some(cancellation) = &this.update_download_cancelled {
-                                        cancellation
-                                            .store(true, std::sync::atomic::Ordering::Relaxed);
-                                    }
-                                    cx.notify();
-                                }),
-                            )),
-                    )
-                },
-            )
-            .child(
-                div()
-                    .flex()
-                    .flex_wrap()
-                    .gap_2()
-                    .child(button_with_handler(
-                        theme,
-                        if self.update_check_running {
-                            self.text("checking-updates")
-                        } else {
-                            self.text("check-updates")
-                        },
-                        ButtonTone::Secondary,
-                        !self.update_check_running,
-                        cx.listener(|this, _, _, cx| this.start_update_check(cx, true)),
-                    ))
-                    .child(button_with_handler(
-                        theme,
-                        self.text("open-download-folder"),
-                        ButtonTone::Ghost,
-                        true,
-                        cx.listener(|this, _, _, cx| this.open_update_download_folder(cx)),
-                    )),
-            )
-            .into_any_element()
-    }
-
     pub(crate) fn start_update_check(&mut self, cx: &mut Context<Self>, manual: bool) {
         if self.update_check_running {
             return;
@@ -359,29 +158,17 @@ impl LyricsTranscriberApp {
                 cx.quit();
             }
             Ok(UpdateInstallOutcome::ManualDownloadReady(path)) => {
-                self.notify_user(
-                    NotificationKind::Warning,
-                    format!("{} {}", self.text("update-downloaded"), path.display()),
+                let folder = path.parent().unwrap_or(&path).to_path_buf();
+                self.notify_user_with_action(
+                    NotificationKind::Success,
+                    self.text("update-downloaded"),
+                    Some(NotificationAction::OpenFolder(folder)),
                     cx,
                 );
             }
             Err(error) => {
                 self.log_runtime_error(format!("update failed: {error}"), cx);
                 self.notify_user(NotificationKind::Error, error, cx);
-            }
-        }
-    }
-
-    pub(crate) fn open_update_download_folder(&mut self, cx: &mut Context<Self>) {
-        let path = self.paths.cache_dir.join("updates");
-        match std::fs::create_dir_all(&path) {
-            Ok(()) => self.open_storage_path(path, cx),
-            Err(error) => {
-                self.log_runtime_error(
-                    format!("failed to create update download folder: {error}"),
-                    cx,
-                );
-                self.notify_user(NotificationKind::Error, error.to_string(), cx);
             }
         }
     }

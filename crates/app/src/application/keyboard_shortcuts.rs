@@ -6,7 +6,6 @@ actions!(
     lyrics_transcriber_app,
     [
         ShowMainScreen,
-        ShowModelsApi,
         ShowSettings,
         AddSongs,
         GenerateLyrics,
@@ -27,7 +26,7 @@ pub(crate) fn bind_application_shortcuts(cx: &mut App) {
     let context = Some(KEY_CONTEXT);
     cx.bind_keys([
         key_binding("secondary-1", ShowMainScreen, context, cx),
-        key_binding("secondary-2", ShowModelsApi, context, cx),
+        key_binding("secondary-2", ShowSettings, context, cx),
         key_binding("secondary-3", ShowSettings, context, cx),
         key_binding("secondary-,", ShowSettings, context, cx),
         key_binding("secondary-i", AddSongs, context, cx),
@@ -54,9 +53,6 @@ impl LyricsTranscriberApp {
                     this.show_screen(AppScreen::Main, cx)
                 }),
             )
-            .on_action(cx.listener(|this, _: &ShowModelsApi, _, cx| {
-                this.show_screen(AppScreen::ModelsApi, cx)
-            }))
             .on_action(cx.listener(|this, _: &ShowSettings, _, cx| {
                 this.show_screen(AppScreen::Settings, cx)
             }))
@@ -162,7 +158,9 @@ impl LyricsTranscriberApp {
 
     pub(crate) fn dismiss_topmost(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         if self.active_screen != AppScreen::Main {
-            self.show_screen(AppScreen::Main, cx);
+            if self.open_menu.take().is_none() {
+                self.show_screen(AppScreen::Main, cx);
+            }
             self.focus_main_screen(window, cx);
             return true;
         }

@@ -3,7 +3,7 @@ use crate::notifications::{NotificationAction, NotificationKind};
 use gpui::Context;
 use lyrics_core::api_provider::ApiProviderPreset;
 use lyrics_runtime::api_keys::environment_variable_names;
-use lyrics_storage::app_paths::{clear_directory_contents, open_in_file_manager};
+use lyrics_storage::app_paths::{clear_directory_contents, open_in_file_manager, open_url};
 use lyrics_storage::app_settings::save_settings;
 use lyrics_storage::application_log::{append_application_log, redact_application_log_message};
 use lyrics_storage::secret_store::load_profile_api_key;
@@ -19,6 +19,17 @@ impl LyricsTranscriberApp {
                 cx,
             );
         }
+    }
+
+    pub(crate) fn warn_about_reset_settings(&mut self, cx: &mut Context<Self>) {
+        self.notify_user_with_action(
+            NotificationKind::Warning,
+            self.text("settings-load-warning"),
+            Some(NotificationAction::OpenFolder(
+                self.paths.config_dir.clone(),
+            )),
+            cx,
+        );
     }
 
     pub(crate) fn log_runtime_error(&self, message: impl AsRef<str>, cx: &gpui::App) {
@@ -45,7 +56,7 @@ impl LyricsTranscriberApp {
                 .flatten()
                 .map(|(secret, _backend)| secret)
         }));
-        secrets.extend(self.session_api_keys.values().cloned());
+        secrets.extend(self.model_connection.session_api_keys.values().cloned());
         for preset in ApiProviderPreset::ordered() {
             for variable_name in environment_variable_names(*preset) {
                 if let Ok(secret) = std::env::var(variable_name) {
@@ -84,6 +95,18 @@ impl LyricsTranscriberApp {
                 self.log_runtime_error(format!("cache clearing failed: {error}"), cx);
                 self.notify_user(NotificationKind::Error, error, cx);
             }
+        }
+    }
+
+    pub(crate) fn open_web_page(&mut self, page: &str, cx: &mut Context<Self>) {
+        if let Err(error) = open_url(page) {
+            self.log_runtime_error(format!("failed to open {page}: {error:#}"), cx);
+            self.notify_user_with_action(
+                NotificationKind::Error,
+                self.text_with("open-page-failed", &[("page", page)]),
+                Some(NotificationAction::CopyText(page.to_string())),
+                cx,
+            );
         }
     }
 

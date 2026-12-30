@@ -10,16 +10,13 @@ use crate::controls::text_input::TextInputEvent;
 use crate::generation::BatchKind;
 use crate::lyrics::{LyricLineEdit, OffsetScope, TimestampDrag};
 use crate::main_screen::SidePanel;
+use crate::model_connection::ModelConnectionState;
 use crate::notifications::Notification;
 use crate::songs::RemovedSongs;
 use crate::theme::Theme;
 use gpui::{Context, FocusHandle, Focusable, ScrollHandle, Window};
 use lyrics_audio::audio_playback::AudioPlaybackHandle;
-use lyrics_core::api_provider::{
-    ApiProviderPreset, AudioModelDescriptor, DiscoveredThinkingSupport,
-};
 use lyrics_core::song_queue::{GenerationTranscriptBlock, SongQueueItem};
-use lyrics_core::thinking_effort::ThinkingEffort;
 use lyrics_runtime::batch::{BatchEvent, BatchRunnerHandle};
 use lyrics_runtime::updater::AvailableUpdate;
 use lyrics_storage::app_paths::AppPaths;
@@ -37,13 +34,13 @@ use uuid::Uuid;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum AppScreen {
     Main,
-    ModelsApi,
     Settings,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum OpenMenu {
     OutputLanguage,
+    Model,
     SaveLyrics,
     TimestampOffset { line_index: usize },
 }
@@ -59,7 +56,6 @@ pub struct LyricsTranscriberApp {
     pub(crate) focus_handle: FocusHandle,
     pub(crate) paths: AppPaths,
     pub(crate) settings: AppSettings,
-    pub(crate) settings_warning: Option<SettingsLoadWarning>,
     pub(crate) text_inputs: ApplicationTextInputs,
     pub(crate) active_screen: AppScreen,
     pub(crate) open_side_panel: Option<SidePanel>,
@@ -111,18 +107,7 @@ pub struct LyricsTranscriberApp {
     pub(crate) failed_export_song_ids: HashSet<Uuid>,
     pub(crate) output_file_name_pattern_invalid: bool,
 
-    pub(crate) active_preset: ApiProviderPreset,
-    pub(crate) save_api_key_encrypted: bool,
-    pub(crate) editing_thinking_effort: Option<ThinkingEffort>,
-    pub(crate) editing_discovered_thinking_support: Option<DiscoveredThinkingSupport>,
-    pub(crate) editing_profile_id: Uuid,
-    pub(crate) unsaved_profile_ids: HashMap<ApiProviderPreset, Uuid>,
-    pub(crate) session_api_keys: HashMap<Uuid, String>,
-    pub(crate) discovered_models: Vec<AudioModelDescriptor>,
-    pub(crate) model_discovery_running: bool,
-    pub(crate) model_discovery_message: Option<String>,
-    pub(crate) connection_test_running: bool,
-    pub(crate) connection_test_message: Option<String>,
+    pub(crate) model_connection: ModelConnectionState,
 
     pub(crate) font_scale_preview_percent: Option<u16>,
     pub(crate) available_update: Option<AvailableUpdate>,
@@ -151,12 +136,10 @@ impl LyricsTranscriberApp {
         forward_events(background_events, Self::handle_background_event, cx);
         forward_events(batch_events, Self::handle_batch_event, cx);
         forward_events(playback.events.clone(), Self::handle_playback_event, cx);
-        let active_profile = settings.active_api_profile().cloned();
         let mut app = Self {
             focus_handle: cx.focus_handle(),
             paths,
             settings,
-            settings_warning,
             text_inputs,
             active_screen: AppScreen::Main,
             open_side_panel: None,
@@ -201,18 +184,7 @@ impl LyricsTranscriberApp {
             export_selected_song_ids: HashSet::new(),
             failed_export_song_ids: HashSet::new(),
             output_file_name_pattern_invalid: false,
-            active_preset: ApiProviderPreset::GoogleGemini,
-            save_api_key_encrypted: true,
-            editing_thinking_effort: None,
-            editing_discovered_thinking_support: None,
-            editing_profile_id: Uuid::new_v4(),
-            unsaved_profile_ids: HashMap::new(),
-            session_api_keys: HashMap::new(),
-            discovered_models: Vec::new(),
-            model_discovery_running: false,
-            model_discovery_message: None,
-            connection_test_running: false,
-            connection_test_message: None,
+            model_connection: ModelConnectionState::default(),
             font_scale_preview_percent: None,
             available_update: None,
             update_check_running: false,
@@ -222,9 +194,12 @@ impl LyricsTranscriberApp {
         };
         app.apply_input_theme(cx);
         app.apply_input_placeholders(cx);
-        match active_profile {
-            Some(profile) => app.load_profile_into_editor(profile, cx),
-            None => app.select_preset(ApiProviderPreset::GoogleGemini, cx),
+        app.show_active_profile(cx);
+        if !app.model_connection_is_ready() {
+            app.open_model_setup(cx);
+        }
+        if settings_warning.is_some() {
+            app.warn_about_reset_settings(cx);
         }
         app.sync_output_file_name_pattern_text(cx);
         app.subscribe_to_text_inputs(window, cx);
@@ -305,16 +280,58 @@ impl LyricsTranscriberApp {
             },
         )
         .detach();
-        for input in [
-            self.text_inputs.api_endpoint.clone(),
-            self.text_inputs.api_key.clone(),
-            self.text_inputs.model_id.clone(),
-            self.text_inputs.model_filter.clone(),
-            self.text_inputs.request_timeout.clone(),
-        ] {
-            cx.subscribe_in(&input, window, |this, _, event, window, cx| match event {
+        self.subscribe_to_connection_inputs(window, cx);
+    }
+
+    fn subscribe_to_connection_inputs(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        cx.subscribe_in(
+            &self.text_inputs.api_key.clone(),
+            window,
+            |this, _, event, window, cx| match event {
+                TextInputEvent::Submitted => this.submit_connection_field(window, cx),
                 TextInputEvent::Cancelled => this.focus_main_screen(window, cx),
-                TextInputEvent::Edited | TextInputEvent::Submitted => cx.notify(),
+                TextInputEvent::Edited => cx.notify(),
+            },
+        )
+        .detach();
+        cx.subscribe_in(
+            &self.text_inputs.server_address.clone(),
+            window,
+            |this, _, event, window, cx| match event {
+                TextInputEvent::Submitted => this.submit_connection_field(window, cx),
+                TextInputEvent::Cancelled => this.focus_main_screen(window, cx),
+                TextInputEvent::Edited => this.save_typed_server_address(cx),
+            },
+        )
+        .detach();
+        cx.subscribe_in(
+            &self.text_inputs.request_timeout.clone(),
+            window,
+            |this, _, event, window, cx| match event {
+                TextInputEvent::Submitted | TextInputEvent::Cancelled => {
+                    this.focus_main_screen(window, cx)
+                }
+                TextInputEvent::Edited => this.save_typed_request_timeout(cx),
+            },
+        )
+        .detach();
+        cx.subscribe_in(
+            &self.text_inputs.model_search.clone(),
+            window,
+            |this, _, event, window, cx| match event {
+                TextInputEvent::Submitted => this.submit_model_search(window, cx),
+                TextInputEvent::Cancelled => {
+                    this.dismiss_topmost(window, cx);
+                }
+                TextInputEvent::Edited => cx.notify(),
+            },
+        )
+        .detach();
+        for input in [&self.text_inputs.api_key, &self.text_inputs.server_address] {
+            let input_focus = input.focus_handle(cx);
+            cx.on_blur(&input_focus, window, |this, _, cx| {
+                this.commit_typed_api_key(cx);
+                this.load_models_when_possible(cx);
             })
             .detach();
         }
@@ -345,9 +362,13 @@ impl LyricsTranscriberApp {
     }
 
     pub(crate) fn show_screen(&mut self, screen: AppScreen, cx: &mut Context<Self>) {
+        self.commit_typed_api_key(cx);
         self.active_screen = screen;
         self.open_menu = None;
         self.tap_to_sync_active = false;
+        if screen == AppScreen::Settings {
+            self.load_models_when_possible(cx);
+        }
         cx.notify();
     }
 }

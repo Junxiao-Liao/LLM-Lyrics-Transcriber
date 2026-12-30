@@ -1,5 +1,5 @@
 use super::SidePanel;
-use crate::application::{AppScreen, LyricsTranscriberApp};
+use crate::application::LyricsTranscriberApp;
 use crate::controls::{button_with_icon, pressable, tooltip_with_shortcut, ButtonTone};
 use crate::generation::BatchKind;
 use crate::icons::{icon, turning_ring, Icon};
@@ -130,7 +130,7 @@ impl LyricsTranscriberApp {
     }
 
     pub(super) fn main_action_buttons(&self, theme: Theme, cx: &mut Context<Self>) -> AnyElement {
-        let model_ready = self.active_profile_ready_for_generation(cx);
+        let model_ready = self.model_connection_is_ready();
         let main_action = self.main_action(model_ready);
         let secondary_action = self.secondary_action(main_action, model_ready);
         div()
@@ -169,7 +169,7 @@ impl LyricsTranscriberApp {
             MainAction::SetUpModel => (
                 Icon::Key,
                 self.text("set-up-model").to_string(),
-                "secondary-2",
+                "secondary-g",
             ),
             MainAction::Generate { song_count } => (
                 Icon::Sparkles,
@@ -214,7 +214,7 @@ impl LyricsTranscriberApp {
             cx.listener(move |this, _, window, cx| {
                 match action {
                     MainAction::AddSongs => this.open_file_picker(cx),
-                    MainAction::SetUpModel => this.show_screen(AppScreen::ModelsApi, cx),
+                    MainAction::SetUpModel => this.open_model_setup(cx),
                     MainAction::Generate { .. } => this.start_batch_generation(cx),
                     MainAction::OpenExport { .. } => this.open_export_panel(cx),
                     MainAction::ExportCopies { .. } | MainAction::ChangeOriginals { .. } => {

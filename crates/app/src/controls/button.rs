@@ -11,7 +11,6 @@ pub(crate) enum ButtonTone {
     Primary,
     Secondary,
     Ghost,
-    Danger,
 }
 
 pub(crate) fn pressable(
@@ -39,17 +38,6 @@ pub(crate) fn pressable(
                     handler(event, window, cx);
                 })
         })
-}
-
-pub(crate) fn button_with_handler(
-    theme: Theme,
-    label: impl Into<SharedString>,
-    tone: ButtonTone,
-    enabled: bool,
-    handler: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
-) -> Stateful<Div> {
-    let label = label.into();
-    button_with_id(theme, label.clone(), label, tone, enabled, handler)
 }
 
 pub(crate) fn button_with_id(
@@ -118,12 +106,6 @@ fn button_colors(theme: Theme, tone: ButtonTone, enabled: bool) -> ButtonColors 
             hover_background: theme.elevated,
             border: transparent,
             text: theme.text_primary,
-        },
-        ButtonTone::Danger => ButtonColors {
-            background: transparent,
-            hover_background: with_alpha(theme.status_error, 0.12),
-            border: with_alpha(theme.status_error, 0.5),
-            text: theme.status_error,
         },
     }
 }
@@ -230,22 +212,6 @@ pub(crate) fn icon_button(
         None => element.tooltip(tooltip(theme, button.tooltip)),
     };
     pressable(element, theme, button.enabled, handler)
-}
-
-pub(crate) fn chip_with_handler(
-    theme: Theme,
-    label: impl Into<SharedString>,
-    selected: bool,
-    handler: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
-) -> Stateful<Div> {
-    let label = label.into();
-    chip_with_id(
-        theme,
-        format!("chip-{label}").into(),
-        label,
-        selected,
-        handler,
-    )
 }
 
 pub(crate) fn chip_with_id(

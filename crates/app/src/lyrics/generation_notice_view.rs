@@ -1,21 +1,13 @@
 use super::line_view::LYRICS_MAXIMUM_WIDTH;
-use crate::application::{AppScreen, LyricsTranscriberApp};
-use crate::controls::{button_with_icon, tooltip, ButtonTone};
-use crate::generation::{partial_lyrics, FailureRemedy};
-use crate::icons::{icon, Icon};
-use crate::theme::{with_alpha, Theme};
-use gpui::{div, prelude::*, px, AnyElement, Context, Rgba, SharedString};
+use crate::application::LyricsTranscriberApp;
+use crate::controls::{button_with_icon, notice_bar, ButtonTone, Notice};
+use crate::generation::{partial_lyrics, readable_failure_reason, FailureRemedy};
+use crate::icons::Icon;
+use crate::theme::Theme;
+use gpui::{prelude::*, AnyElement, Context};
 use lyrics_core::song_queue::{SongQueueItem, SongQueueStatus};
 
 const NORMAL_FINISH_REASONS: [&str; 3] = ["stop", "end_turn", "completed"];
-
-struct Notice {
-    icon: Icon,
-    color: Rgba,
-    message: String,
-    detail: Option<String>,
-    buttons: Vec<AnyElement>,
-}
 
 impl LyricsTranscriberApp {
     pub(super) fn generation_notice(
@@ -51,7 +43,12 @@ impl LyricsTranscriberApp {
             }
             _ => return None,
         };
-        Some(notice_bar(theme, notice))
+        Some(
+            notice_bar(theme, notice)
+                .max_w(theme.panel_size(LYRICS_MAXIMUM_WIDTH))
+                .mx_auto()
+                .into_any_element(),
+        )
     }
 
     fn failure_notice(
@@ -88,12 +85,7 @@ impl LyricsTranscriberApp {
                         self.text("check-api-key"),
                         ButtonTone::Secondary,
                         true,
-                        cx.listener(|this, _, window, cx| {
-                            this.show_screen(AppScreen::ModelsApi, cx);
-                            this.text_inputs
-                                .api_key
-                                .update(cx, |input, cx| input.focus_and_select_all(window, cx));
-                        }),
+                        cx.listener(|this, _, window, cx| this.edit_api_key(window, cx)),
                     )
                     .into_any_element(),
                     self.generate_again_button(theme, song, "try-again", cx),
@@ -101,7 +93,11 @@ impl LyricsTranscriberApp {
             )
         } else {
             (
-                "generation-failed",
+                if remedy == FailureRemedy::CheckConnection {
+                    "provider-unreachable"
+                } else {
+                    "generation-failed"
+                },
                 [
                     self.use_partial_lyrics_button(theme, song, cx),
                     Some(self.generate_again_button(theme, song, "try-again", cx)),
@@ -115,7 +111,7 @@ impl LyricsTranscriberApp {
             icon: Icon::ExclamationCircle,
             color: theme.status_error,
             message: self.text(message_key).to_string(),
-            detail: Some(reason.to_string()),
+            detail: Some(readable_failure_reason(reason)),
             buttons,
         }
     }
@@ -171,44 +167,4 @@ fn abnormal_finish_reason(song: &SongQueueItem) -> Option<String> {
                 .iter()
                 .any(|normal| reason.eq_ignore_ascii_case(normal))
         })
-}
-
-fn notice_bar(theme: Theme, notice: Notice) -> AnyElement {
-    div()
-        .flex_none()
-        .w_full()
-        .max_w(theme.panel_size(LYRICS_MAXIMUM_WIDTH))
-        .mx_auto()
-        .px_4()
-        .py(px(10.0))
-        .flex()
-        .flex_wrap()
-        .items_center()
-        .gap_3()
-        .rounded(px(12.0))
-        .bg(with_alpha(notice.color, 0.1))
-        .child(icon(notice.icon, theme.control_size(20.0), notice.color))
-        .child(
-            div()
-                .flex_1()
-                .min_w(theme.panel_size(180.0))
-                .child(
-                    div()
-                        .text_size(theme.body_text_size())
-                        .line_height(theme.body_text_size() * 1.4)
-                        .child(notice.message),
-                )
-                .children(notice.detail.map(|detail| {
-                    div()
-                        .id("notice-detail")
-                        .line_clamp(2)
-                        .text_size(theme.small_text_size())
-                        .line_height(theme.small_text_size() * 1.45)
-                        .text_color(theme.text_secondary)
-                        .tooltip(tooltip(theme, SharedString::from(detail.clone())))
-                        .child(detail)
-                })),
-        )
-        .children(notice.buttons)
-        .into_any_element()
 }
