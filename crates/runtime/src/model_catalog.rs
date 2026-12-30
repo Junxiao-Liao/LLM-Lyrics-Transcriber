@@ -7,6 +7,8 @@ use lyrics_core::thinking_effort::{gemini_thinking_support, ModelThinkingSupport
 use serde::Deserialize;
 use serde_json::Value;
 
+const OPENROUTER_BATCH_ONLY_SUFFIX: &str = ":batch";
+
 pub fn discover_audio_models(
     profile: &ApiProviderProfile,
     api_key: Option<&ResolvedApiKey>,
@@ -77,6 +79,7 @@ fn discover_gemini_models(
                     context_length: model.get("inputTokenLimit").and_then(Value::as_u64),
                     prices: ModelTokenPrices::default(),
                     thinking_support: gemini_thinking_support(&id),
+                    is_latest_gemini: false,
                 })
             })
             .collect(),
@@ -105,6 +108,10 @@ fn discover_openai_compatible_models(
     Ok(sorted_models(
         body.data
             .into_iter()
+            .filter(|model| {
+                profile.preset != ApiProviderPreset::OpenRouter
+                    || !model.id.ends_with(OPENROUTER_BATCH_ONLY_SUFFIX)
+            })
             .filter_map(|model| {
                 let modalities_verify_audio = model
                     .architecture
@@ -161,6 +168,7 @@ fn discover_openai_compatible_models(
                         .as_ref()
                         .filter(|_| is_openrouter)
                         .and_then(openrouter_thinking_support),
+                    is_latest_gemini: false,
                 })
             })
             .collect(),
@@ -207,14 +215,48 @@ fn openrouter_thinking_support(reasoning: &Value) -> Option<ModelThinkingSupport
     })
 }
 
-fn sorted_models(mut models: Vec<AudioModelDescriptor>) -> Vec<AudioModelDescriptor> {
-    models.sort_by(|left, right| {
-        left.display_name
-            .to_ascii_lowercase()
-            .cmp(&right.display_name.to_ascii_lowercase())
-            .then_with(|| left.model_id.cmp(&right.model_id))
+fn sorted_models(models: Vec<AudioModelDescriptor>) -> Vec<AudioModelDescriptor> {
+    let latest_version = models
+        .iter()
+        .filter_map(|model| released_gemini_version(&model.model_id))
+        .max();
+    let mut models = models
+        .into_iter()
+        .map(|model| AudioModelDescriptor {
+            is_latest_gemini: latest_version.is_some()
+                && released_gemini_version(&model.model_id) == latest_version
+                || is_unnumbered_gemini_release(&model.model_id),
+            ..model
+        })
+        .collect::<Vec<_>>();
+    models.sort_by_key(|model| {
+        (
+            !model.is_latest_gemini,
+            model.display_name.to_ascii_lowercase(),
+            model.model_id.clone(),
+        )
     });
     models
+}
+
+fn gemini_name(model_id: &str) -> Option<&str> {
+    model_id
+        .strip_prefix("google/")
+        .unwrap_or(model_id)
+        .strip_prefix("gemini-")
+}
+
+fn released_gemini_version(model_id: &str) -> Option<(u32, u32)> {
+    let name = gemini_name(model_id).filter(|name| !name.contains("preview"))?;
+    let version = name.split('-').next()?;
+    let (major, minor) = version.split_once('.').unwrap_or((version, "0"));
+    Some((major.parse().ok()?, minor.parse().ok()?))
+}
+
+fn is_unnumbered_gemini_release(model_id: &str) -> bool {
+    released_gemini_version(model_id).is_none()
+        && gemini_name(model_id)
+            .is_some_and(|name| gemini_thinking_support(&format!("gemini-{name}")).is_some())
 }
 
 #[derive(Deserialize)]

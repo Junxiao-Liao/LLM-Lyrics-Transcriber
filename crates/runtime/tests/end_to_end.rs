@@ -1507,7 +1507,7 @@ fn gemini_model_discovery_excludes_non_audio_and_specialized_models() {
             .iter()
             .map(|model| model.model_id.as_str())
             .collect::<Vec<_>>(),
-        vec!["gemini-2.5-flash", "gemini-3.5-flash"]
+        vec!["gemini-3.5-flash", "gemini-2.5-flash"]
     );
     assert!(models.iter().all(|model| model.verified_audio_input));
     let request = requests.recv().expect("recorded request");
@@ -4597,6 +4597,11 @@ fn openrouter_discovery_reports_prices_and_thinking_support() {
     };
     let (base_url, _requests, server) = start_mock_server(1, move |_| {
         json_response(json!({ "data": [
+            model("a-listed:batch", json!({}), None),
+            model("google/gemini-3.8-flash", json!({}), None),
+            model("google/gemini-9-preview", json!({}), None),
+            model("google/gemini-helium", json!({}), None),
+            model("google/gemini-4-carbon", json!({}), None),
             model(
                 "a-listed",
                 json!({ "prompt": "0.0000015", "completion": "0.0000075", "audio": "0.000003" }),
@@ -4623,6 +4628,22 @@ fn openrouter_discovery_reports_prices_and_thinking_support() {
     let mut profile = ApiProviderProfile::new(ApiProviderPreset::OpenRouter);
     profile.base_url = base_url;
     let models = discover_audio_models(&profile, None).expect("discover priced models");
+    assert_eq!(
+        models
+            .iter()
+            .filter(|model| model.is_latest_gemini)
+            .map(|model| model.model_id.as_str())
+            .collect::<Vec<_>>(),
+        ["google/gemini-4-carbon", "google/gemini-helium"]
+    );
+    assert!(models.iter().take(2).all(|model| model.is_latest_gemini));
+    assert!(models
+        .iter()
+        .all(|model| !model.model_id.ends_with(":batch")));
+    let models = models
+        .into_iter()
+        .filter(|model| !model.model_id.starts_with("google/"))
+        .collect::<Vec<_>>();
     let listed = &models[0];
     assert_eq!(
         [

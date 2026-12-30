@@ -155,6 +155,38 @@ impl ApiProviderPreset {
         }
     }
 
+    pub fn api_key_page(self) -> Option<&'static str> {
+        match self {
+            Self::GoogleGemini => Some("https://aistudio.google.com/apikey"),
+            Self::OpenRouter => Some("https://openrouter.ai/settings/keys"),
+            Self::OpenAiChatAudio | Self::OpenAiTranscription => {
+                Some("https://platform.openai.com/api-keys")
+            }
+            Self::GroqTranscription => Some("https://console.groq.com/keys"),
+            Self::CustomOpenAiChatAudio | Self::CustomOpenAiTranscription | Self::CustomGemini => {
+                None
+            }
+        }
+    }
+
+    pub fn price_page(self) -> Option<&'static str> {
+        match self {
+            Self::GoogleGemini => Some("https://ai.google.dev/gemini-api/docs/pricing"),
+            Self::OpenAiChatAudio | Self::OpenAiTranscription => {
+                Some("https://platform.openai.com/docs/pricing")
+            }
+            Self::GroqTranscription => Some("https://console.groq.com/docs/models"),
+            Self::OpenRouter
+            | Self::CustomOpenAiChatAudio
+            | Self::CustomOpenAiTranscription
+            | Self::CustomGemini => None,
+        }
+    }
+
+    pub fn has_custom_address(self) -> bool {
+        self.default_base_url().is_empty()
+    }
+
     pub fn protocol(self) -> AudioApiProtocol {
         match self {
             Self::OpenRouter | Self::OpenAiChatAudio | Self::CustomOpenAiChatAudio => {
@@ -198,4 +230,5 @@ pub struct AudioModelDescriptor {
     pub context_length: Option<u64>,
     pub prices: ModelTokenPrices,
     pub thinking_support: Option<ModelThinkingSupport>,
+    pub is_latest_gemini: bool,
 }
