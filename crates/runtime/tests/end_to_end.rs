@@ -184,6 +184,7 @@ fn openai_chat_audio_sends_real_audio_bytes_and_returns_lrc() {
         &SongMetadata::unknown_for_path(&audio_path),
         &lyrics,
         &in_place_export_with_backup_and_lrc(),
+        &[],
     )
     .expect("embed transcription in place");
     let backup_path = embedded.backup_path.expect("backup path");
@@ -1281,6 +1282,7 @@ fn export_modes_support_embed_only_lrc_only_and_combined() {
         &SongMetadata::unknown_for_path(&embed_only_path),
         &lyrics,
         &embed_only,
+        &[],
     )
     .expect("embed-only export");
     assert_eq!(result.embedded_audio_path.as_ref(), Some(&embed_only_path));
@@ -1308,6 +1310,7 @@ fn export_modes_support_embed_only_lrc_only_and_combined() {
         &SongMetadata::unknown_for_path(&lrc_only_path),
         &lyrics,
         &lrc_only,
+        &[],
     )
     .expect("lrc-only export");
     assert!(result.embedded_audio_path.is_none());
@@ -1335,6 +1338,7 @@ fn export_modes_support_embed_only_lrc_only_and_combined() {
         &SongMetadata::unknown_for_path(&combined_source),
         &lyrics,
         &combined,
+        &[],
     )
     .expect("combined export");
     let embedded_path = result.embedded_audio_path.expect("combined embedded audio");
@@ -2154,6 +2158,7 @@ fn embedding_roundtrip_preserves_readable_lyrics_backup_and_sidecar() {
         &SongMetadata::unknown_for_path(&audio_path),
         &lyrics,
         &preferences,
+        &[],
     )
     .expect("embed lyrics");
     assert!(result
@@ -2203,6 +2208,7 @@ fn multi_format_copy_embedding_preserves_sources_metadata_and_decodable_audio() 
             &SongMetadata::unknown_for_path(&source_path),
             &lyrics,
             &preferences,
+            &[],
         )
         .unwrap_or_else(|error| panic!("embed {extension}: {error:#}"));
         assert_eq!(
@@ -2281,7 +2287,7 @@ fn copy_embedding_uses_persistent_output_file_name_pattern_safely() {
         render_output_file_name("{artist} - {title}", &metadata, &source_path),
         "Example Artist - Example Title.wav"
     );
-    let result = export_song_lyrics(&source_path, &metadata, &lyrics, &preferences)
+    let result = export_song_lyrics(&source_path, &metadata, &lyrics, &preferences, &[])
         .expect("embed with naming pattern");
     assert_eq!(
         result
@@ -2323,6 +2329,7 @@ fn copy_embedding_never_overwrites_same_named_outputs_and_checksum_validation_is
         &SongMetadata::unknown_for_path(&first),
         &lyrics,
         &preferences,
+        &[],
     )
     .expect("first embed");
     let second_result = export_song_lyrics(
@@ -2330,6 +2337,7 @@ fn copy_embedding_never_overwrites_same_named_outputs_and_checksum_validation_is
         &SongMetadata::unknown_for_path(&second),
         &lyrics,
         &preferences,
+        &[],
     )
     .expect("second embed");
     let first_embedded_path = first_result
@@ -4942,6 +4950,7 @@ fn export_to_a_chosen_folder_never_replaces_existing_files() {
             &SongMetadata::unknown_for_path(&source_path),
             &lyrics,
             preferences,
+            &[],
         )
         .expect("export to chosen folder")
     };
@@ -5018,6 +5027,239 @@ fn portable_update_archive_contains_the_renamed_application_binary() {
         std::fs::read(extracted).expect("read application"),
         contents
     );
+}
+
+fn portable_test_paths(root: &std::path::Path) -> AppPaths {
+    let paths = AppPaths {
+        storage_mode: StorageMode::Portable,
+        config_dir: root.to_path_buf(),
+        state_dir: root.to_path_buf(),
+        data_dir: root.to_path_buf(),
+        cache_dir: root.join("cache"),
+        logs_dir: root.join("logs"),
+        temp_audio_dir: root.join("cache").join("prepared-audio"),
+        updates_dir: root.join("cache").join("updates"),
+    };
+    paths.ensure_directories().expect("create test directories");
+    paths
+}
+
+fn replace_with_unreadable_path(path: &std::path::Path) -> std::path::PathBuf {
+    let kept_path = path.with_extension("kept");
+    std::fs::rename(path, &kept_path).expect("keep original file");
+    std::fs::create_dir(path).expect("block path with a directory");
+    kept_path
+}
+
+fn restore_readable_path(path: &std::path::Path, kept_path: &std::path::Path) {
+    std::fs::remove_dir(path).expect("path was not replaced");
+    std::fs::rename(kept_path, path).expect("restore original file");
+}
+
+#[test]
+fn unreadable_vault_files_are_never_replaced() {
+    let temporary = tempfile::tempdir().expect("temporary directory");
+    let paths = portable_test_paths(temporary.path());
+    let first_profile = Uuid::new_v4();
+    let second_profile = Uuid::new_v4();
+    let first_secret = "sk-first-secret-e2e9";
+    secret_store::store_profile_api_key(&paths, first_profile, first_secret)
+        .expect("store first key");
+    [
+        lyrics_storage::encrypted_vault::vault_file_path(&paths),
+        lyrics_storage::encrypted_vault::vault_key_file_path(&paths),
+    ]
+    .iter()
+    .for_each(|path| {
+        let kept_path = replace_with_unreadable_path(path);
+        assert!(secret_store::load_profile_api_key(&paths, first_profile).is_err());
+        assert!(
+            secret_store::store_profile_api_key(&paths, second_profile, "sk-second-secret")
+                .is_err()
+        );
+        restore_readable_path(path, &kept_path);
+        assert_eq!(
+            secret_store::load_profile_api_key(&paths, first_profile)
+                .expect("load first key")
+                .map(|(secret, _)| secret)
+                .as_deref(),
+            Some(first_secret)
+        );
+    });
+    let key_path = lyrics_storage::encrypted_vault::vault_key_file_path(&paths);
+    std::fs::remove_file(&key_path).expect("remove vault key");
+    assert!(secret_store::load_profile_api_key(&paths, first_profile).is_err());
+    assert!(!key_path.exists());
+}
+
+#[test]
+fn unreadable_settings_are_moved_aside_with_a_warning() {
+    let temporary = tempfile::tempdir().expect("temporary directory");
+    let paths = portable_test_paths(temporary.path());
+    assert!(load_settings(&paths).warning.is_none());
+    std::fs::create_dir(paths.settings_file()).expect("block settings path");
+    std::fs::write(paths.settings_file().join("original"), b"kept").expect("mark original");
+    let backup_path = load_settings(&paths)
+        .warning
+        .and_then(|warning| warning.corrupt_backup_path)
+        .expect("original is moved aside");
+    save_settings(&paths, &AppSettings::default()).expect("save new settings");
+    assert_eq!(
+        std::fs::read(backup_path.join("original")).expect("read original"),
+        b"kept"
+    );
+}
+
+fn export_ready_song(path: &std::path::Path, text: &str) -> SongQueueItem {
+    SongQueueItem {
+        generated_lyrics: Some(parse_lrc(&format!("[00:00.10]{text}")).expect("lyrics")),
+        ..SongQueueItem::new(path.to_path_buf(), SongMetadata::unknown_for_path(path))
+    }
+}
+
+#[test]
+fn stopped_export_reports_every_written_song_as_exported() {
+    let temporary = tempfile::tempdir().expect("temporary directory");
+    let source_bytes = include_bytes!("fixtures/fixture.mp3").as_slice();
+    let songs = (0..6)
+        .map(|index| {
+            let path = temporary.path().join(format!("song-{index}.mp3"));
+            std::fs::write(&path, source_bytes).expect("write song");
+            export_ready_song(&path, "stopped export lyric")
+        })
+        .collect::<Vec<_>>();
+    let runner = BatchRunnerHandle::new();
+    let (sender, receiver) = async_channel::unbounded();
+    assert!(runner.start_export(
+        songs.clone(),
+        ExportPreferences {
+            write_lrc_files: false,
+            create_backup_before_in_place_edit: false,
+            ..in_place_export_with_backup_and_lrc()
+        },
+        sender,
+    ));
+    let first_event = receiver.recv_blocking().expect("first export event");
+    runner.cancel_batch();
+    let events = std::iter::once(first_event)
+        .chain(collect_batch_events(&receiver))
+        .collect::<Vec<_>>();
+    assert!(!events.iter().any(|event| matches!(
+        event,
+        BatchEvent::JobStatus {
+            status: SongQueueStatus::Cancelled,
+            ..
+        }
+    )));
+    let exported = |song: &SongQueueItem| {
+        events.iter().any(|event| {
+            matches!(
+                event,
+                BatchEvent::JobStatus {
+                    song_id,
+                    status: SongQueueStatus::Exported,
+                    ..
+                } if *song_id == song.id
+            )
+        })
+    };
+    assert!(exported(&songs[0]));
+    songs.iter().for_each(|song| {
+        let changed = std::fs::read(&song.source_path).expect("read song") != source_bytes;
+        assert_eq!(changed, exported(song));
+    });
+}
+
+#[test]
+fn in_place_export_backs_up_lrc_files_and_separates_songs_with_the_same_name() {
+    let temporary = tempfile::tempdir().expect("temporary directory");
+    let mp3_path = temporary.path().join("x.mp3");
+    let flac_path = temporary.path().join("x.flac");
+    let lrc_path = temporary.path().join("x.lrc");
+    std::fs::write(&mp3_path, include_bytes!("fixtures/fixture.mp3")).expect("write mp3");
+    std::fs::write(&flac_path, include_bytes!("fixtures/fixture.flac")).expect("write flac");
+    std::fs::write(&lrc_path, "made by hand").expect("write existing lyrics");
+    let runner = BatchRunnerHandle::new();
+    let (sender, receiver) = async_channel::unbounded();
+    assert!(runner.start_export(
+        vec![
+            export_ready_song(&mp3_path, "mp3 lyric"),
+            export_ready_song(&flac_path, "flac lyric"),
+        ],
+        in_place_export_with_backup_and_lrc(),
+        sender,
+    ));
+    let exported_count = collect_batch_events(&receiver)
+        .iter()
+        .filter(|event| matches!(event, BatchEvent::ExportFinished { .. }))
+        .count();
+    assert_eq!(exported_count, 2);
+    let read_text = |path: &std::path::Path| std::fs::read_to_string(path).expect("read lyrics");
+    assert_eq!(
+        read_text(&temporary.path().join("x.lrc.bak")),
+        "made by hand"
+    );
+    assert!(read_text(&lrc_path).contains("mp3 lyric"));
+    assert!(read_text(&temporary.path().join("x.flac.lrc")).contains("flac lyric"));
+}
+
+#[test]
+#[cfg(unix)]
+fn in_place_export_changes_the_song_behind_a_link() {
+    let temporary = tempfile::tempdir().expect("temporary directory");
+    let real_path = temporary.path().join("real.mp3");
+    let link_path = temporary.path().join("link.mp3");
+    std::fs::write(&real_path, include_bytes!("fixtures/fixture.mp3")).expect("write song");
+    std::os::unix::fs::symlink(&real_path, &link_path).expect("link song");
+    export_song_lyrics(
+        &link_path,
+        &SongMetadata::unknown_for_path(&link_path),
+        &parse_lrc("[00:00.10]linked lyric").expect("lyrics"),
+        &in_place_export_with_backup_and_lrc(),
+        &[],
+    )
+    .expect("export linked song");
+    assert!(link_path.is_symlink());
+    assert!(read_plain_lyrics_tag(&real_path).is_some_and(|text| text.contains("linked lyric")));
+}
+
+#[test]
+fn long_multibyte_file_names_can_be_exported() {
+    let temporary = tempfile::tempdir().expect("temporary directory");
+    let output_directory = temporary.path().join("chosen");
+    let source_path = temporary.path().join(format!("{}.mp3", "歌".repeat(68)));
+    std::fs::write(&source_path, include_bytes!("fixtures/fixture.mp3")).expect("write song");
+    let metadata = SongMetadata {
+        title: Some("名".repeat(100)),
+        ..SongMetadata::unknown_for_path(&source_path)
+    };
+    let export = |preferences: ExportPreferences| {
+        export_song_lyrics(
+            &source_path,
+            &metadata,
+            &parse_lrc("[00:00.10]long name lyric").expect("lyrics"),
+            &preferences,
+            &[],
+        )
+        .expect("export long file name")
+    };
+    export(in_place_export_with_backup_and_lrc());
+    let copies = ExportPreferences {
+        output_directory: Some(output_directory.clone()),
+        ..ExportPreferences::default()
+    };
+    assert_eq!(
+        export(copies.clone()).embedded_audio_path,
+        Some(output_directory.join(source_path.file_name().expect("file name")))
+    );
+    let by_title = ExportPreferences {
+        output_file_name_pattern: "{title}".to_string(),
+        ..copies
+    };
+    let titled_paths = [export(by_title.clone()), export(by_title)]
+        .map(|result| result.embedded_audio_path.expect("titled copy"));
+    assert_ne!(titled_paths[0], titled_paths[1]);
+    assert!(titled_paths.iter().all(|path| path.is_file()));
 }
 
 fn transcribe_test_tone(profile: &ApiProviderProfile) {

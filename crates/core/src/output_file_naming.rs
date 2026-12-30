@@ -3,6 +3,7 @@ use std::path::Path;
 
 pub const DEFAULT_OUTPUT_FILE_NAME_PATTERN: &str = "{filename}";
 const MAX_OUTPUT_FILE_STEM_CHARS: usize = 120;
+const MAX_OUTPUT_FILE_STEM_BYTES: usize = 240;
 const MAX_OUTPUT_FILE_PATTERN_CHARS: usize = 180;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -138,8 +139,10 @@ fn sanitize_output_file_stem(rendered: &str, fallback: &str) -> String {
     } else {
         trimmed
     }
-    .chars()
+    .char_indices()
     .take(MAX_OUTPUT_FILE_STEM_CHARS)
+    .take_while(|(start, character)| start + character.len_utf8() <= MAX_OUTPUT_FILE_STEM_BYTES)
+    .map(|(_, character)| character)
     .collect::<String>();
     let shortened = shortened
         .trim_end_matches(|character: char| character.is_whitespace() || character == '.')

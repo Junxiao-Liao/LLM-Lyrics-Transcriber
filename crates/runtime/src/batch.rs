@@ -436,28 +436,27 @@ fn run_export_batch(
     batch_cancelled: Arc<AtomicBool>,
     sender: async_channel::Sender<BatchEvent>,
 ) {
-    let total = jobs.len();
     let mut completed = 0usize;
     let mut failed = 0usize;
     let mut cancelled_count = 0usize;
+    let mut written_lrc_paths = Vec::new();
     for job in jobs {
         let song_id = job.item.id;
         let result = catch_unwind(AssertUnwindSafe(|| {
-            process_export_job(&job, &preferences, &batch_cancelled, &sender)
+            process_export_job(
+                &job,
+                &preferences,
+                &written_lrc_paths,
+                &batch_cancelled,
+                &sender,
+            )
         }));
         match result {
-            Ok(Ok(())) => completed += 1,
-            Ok(Err(error)) if is_cancellation_error(&error) => {
-                cancelled_count += 1;
-                send_event(
-                    &sender,
-                    BatchEvent::JobStatus {
-                        song_id,
-                        status: SongQueueStatus::Cancelled,
-                        message: "Cancelled".to_string(),
-                    },
-                );
+            Ok(Ok(lrc_path)) => {
+                completed += 1;
+                written_lrc_paths.extend(lrc_path);
             }
+            Ok(Err(error)) if is_cancellation_error(&error) => cancelled_count += 1,
             Ok(Err(error)) => {
                 failed += 1;
                 send_event(
@@ -493,15 +492,15 @@ fn run_export_batch(
             cancelled_count,
         },
     );
-    let _ = total;
 }
 
 fn process_export_job(
     job: &SongJob,
     preferences: &ExportPreferences,
+    written_lrc_paths: &[PathBuf],
     batch_cancelled: &Arc<AtomicBool>,
     sender: &async_channel::Sender<BatchEvent>,
-) -> Result<()> {
+) -> Result<Option<PathBuf>> {
     ensure_not_cancelled(job, batch_cancelled)?;
     let lyrics = job
         .item
@@ -520,9 +519,10 @@ fn process_export_job(
         &job.item.metadata,
         &lyrics,
         preferences,
+        written_lrc_paths,
     )
     .context("lyric export failed")?;
-    ensure_not_cancelled(job, batch_cancelled)?;
+    let lrc_path = result.lrc_path.clone();
     send_event(
         sender,
         BatchEvent::ExportFinished {
@@ -538,7 +538,7 @@ fn process_export_job(
             message: "Exported".to_string(),
         },
     );
-    Ok(())
+    Ok(lrc_path)
 }
 
 fn handle_job_result(

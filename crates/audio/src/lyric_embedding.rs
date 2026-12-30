@@ -24,6 +24,7 @@ pub struct LyricExportResult {
     pub embedded_audio_path: Option<PathBuf>,
     pub backup_path: Option<PathBuf>,
     pub lrc_path: Option<PathBuf>,
+    pub lrc_backup_path: Option<PathBuf>,
 }
 
 pub fn export_song_lyrics(
@@ -31,6 +32,7 @@ pub fn export_song_lyrics(
     metadata: &SongMetadata,
     lyrics: &SyncedLyrics,
     preferences: &ExportPreferences,
+    lrc_paths_of_other_songs: &[PathBuf],
 ) -> Result<LyricExportResult> {
     preferences
         .validate()
@@ -38,20 +40,21 @@ pub fn export_song_lyrics(
     if lyrics.lines.is_empty() {
         bail!("cannot export an empty lyric set");
     }
-    let targets = lyric_export_targets(source_path, metadata, preferences)?;
-    let backup_path = if preferences.embed_into_audio
-        && matches!(
-            preferences.audio_embedding_target,
-            AudioEmbeddingTarget::EmbedInPlace
-        )
-        && preferences.create_backup_before_in_place_edit
-    {
-        Some(create_backup(source_path)?)
-    } else {
-        None
+    let targets =
+        lyric_export_targets(source_path, metadata, preferences, lrc_paths_of_other_songs)?;
+    let back_up_replaced_file = |path: Option<&PathBuf>| {
+        path.filter(|path| {
+            preferences.audio_embedding_target == AudioEmbeddingTarget::EmbedInPlace
+                && preferences.create_backup_before_in_place_edit
+                && path.exists()
+        })
+        .map(|path| create_backup(path))
+        .transpose()
     };
+    let backup_path = back_up_replaced_file(targets.audio_path.as_ref())?;
+    let lrc_backup_path = back_up_replaced_file(targets.lrc_path.as_ref())?;
     if let Some(audio_path) = &targets.audio_path {
-        embed_into_audio_target(source_path, audio_path, lyrics)?;
+        embed_into_audio_target(source_path, &path_behind_link(audio_path)?, lyrics)?;
     }
     if let Some(lrc_path) = &targets.lrc_path {
         write_bytes_atomically(lrc_path, format_lrc(lyrics, None).as_bytes())?;
@@ -60,7 +63,17 @@ pub fn export_song_lyrics(
         embedded_audio_path: targets.audio_path,
         backup_path,
         lrc_path: targets.lrc_path,
+        lrc_backup_path,
     })
+}
+
+fn path_behind_link(path: &Path) -> Result<PathBuf> {
+    if path.is_symlink() {
+        path.canonicalize()
+            .with_context(|| format!("failed to follow the link {}", path.display()))
+    } else {
+        Ok(path.to_path_buf())
+    }
 }
 
 struct LyricExportTargets {
@@ -72,6 +85,7 @@ fn lyric_export_targets(
     source_path: &Path,
     metadata: &SongMetadata,
     preferences: &ExportPreferences,
+    lrc_paths_of_other_songs: &[PathBuf],
 ) -> Result<LyricExportTargets> {
     match preferences.audio_embedding_target {
         AudioEmbeddingTarget::EmbedInPlace => Ok(LyricExportTargets {
@@ -80,7 +94,7 @@ fn lyric_export_targets(
                 .then(|| source_path.to_path_buf()),
             lrc_path: preferences
                 .write_lrc_files
-                .then(|| source_path.with_extension("lrc")),
+                .then(|| lrc_path_beside_song(source_path, lrc_paths_of_other_songs)),
         }),
         AudioEmbeddingTarget::WriteCopyToDirectory => {
             let directory = preferences
@@ -116,6 +130,19 @@ fn lyric_export_targets(
             })
         }
     }
+}
+
+fn lrc_path_beside_song(source_path: &Path, lrc_paths_of_other_songs: &[PathBuf]) -> PathBuf {
+    let same_name = source_path.with_extension("lrc");
+    let name_is_taken = lrc_paths_of_other_songs
+        .iter()
+        .any(|path| path.as_os_str().eq_ignore_ascii_case(same_name.as_os_str()));
+    if !name_is_taken {
+        return same_name;
+    }
+    let mut full_name = source_path.as_os_str().to_os_string();
+    full_name.push(".lrc");
+    PathBuf::from(full_name)
 }
 
 fn unused_output_file_stem(directory: &Path, stem: &str, extensions: &[&str]) -> String {
