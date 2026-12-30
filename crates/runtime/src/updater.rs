@@ -11,7 +11,8 @@ use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use url::Url;
 
-pub const GITHUB_REPOSITORY: &str = "Junxiao-Liao/lyrics-generator";
+pub const GITHUB_REPOSITORY: &str = "Junxiao-Liao/LLM-Lyrics-Transcriber";
+pub const APPLICATION_BINARY_NAME: &str = "llm-lyrics-transcriber";
 
 pub use lyrics_core::release_update::{
     AvailableUpdate, ReleaseAsset as UpdateAsset, ReleaseUpdateManifest as UpdateManifest,
@@ -455,18 +456,7 @@ fn schedule_portable_replacement(
         .parent()
         .context("update download has no parent directory")?
         .join(format!("{}-extracted", download.version));
-    if staging_dir.exists() {
-        std::fs::remove_dir_all(&staging_dir)?;
-    }
-    std::fs::create_dir_all(&staging_dir)?;
-    extract_archive(&download.file_path, &staging_dir)?;
-    let binary_name = if cfg!(windows) {
-        "lyrics-generator.exe"
-    } else {
-        "lyrics-generator"
-    };
-    let new_binary = find_file_recursively(&staging_dir, binary_name)
-        .context("portable update archive did not contain the application binary")?;
+    let new_binary = extract_application_binary(&download.file_path, &staging_dir)?;
     let current_binary = std::env::current_exe().context("failed to resolve current executable")?;
     let script_path = if cfg!(windows) {
         write_windows_replacement_script(&new_binary, &current_binary, &staging_dir)?
@@ -475,6 +465,17 @@ fn schedule_portable_replacement(
     };
     spawn_replacement_script(&script_path)?;
     Ok(UpdateInstallOutcome::PortableReplacementScheduled { script_path })
+}
+
+pub fn extract_application_binary(archive_path: &Path, staging_dir: &Path) -> Result<PathBuf> {
+    if staging_dir.exists() {
+        std::fs::remove_dir_all(staging_dir)?;
+    }
+    std::fs::create_dir_all(staging_dir)?;
+    extract_archive(archive_path, staging_dir)?;
+    let binary_file_name = format!("{APPLICATION_BINARY_NAME}{}", std::env::consts::EXE_SUFFIX);
+    find_file_recursively(staging_dir, &binary_file_name)
+        .context("portable update archive did not contain the application binary")
 }
 
 fn is_running_app_image() -> bool {

@@ -1,5 +1,5 @@
 [package]
-name = "lyrics-generator"
+name = "llm-lyrics-transcriber"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -23,13 +23,13 @@ unicode-segmentation = "1.12"
 winresource = "0.1"
 
 [package.metadata.packager]
-productName = "Lyrics Generator"
+productName = "LLM Lyrics Transcriber"
 identifier = "dev.lyrics-generator.app"
 description = "Generate and embed synced lyrics into your songs"
-longDescription = "Lyrics Generator transcribes existing song files into timestamped synced lyrics using audio-capable AI APIs and embeds them directly into your audio files."
-copyright = "Lyrics Generator contributors"
-publisher = "Lyrics Generator contributors"
-homepage = "https://github.com/Junxiao-Liao/lyrics-generator"
+longDescription = "LLM Lyrics Transcriber transcribes existing song files into timestamped synced lyrics using audio-capable AI APIs and embeds them directly into your audio files."
+copyright = "LLM Lyrics Transcriber contributors"
+publisher = "LLM Lyrics Transcriber contributors"
+homepage = "https://github.com/Junxiao-Liao/LLM-Lyrics-Transcriber"
 category = "Music"
 
 icons = [

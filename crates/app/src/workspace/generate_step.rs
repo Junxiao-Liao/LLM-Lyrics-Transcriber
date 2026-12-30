@@ -1,5 +1,5 @@
 use crate::app_view::{
-    AppTab, GenerationReaderTab, LyricsGeneratorApp, ReaderScrollbarDragGesture,
+    AppTab, GenerationReaderTab, LyricsTranscriberApp, ReaderScrollbarDragGesture,
     ReaderScrollbarDragTarget,
 };
 use crate::theme::Theme;
@@ -19,7 +19,7 @@ use lyrics_core::song_queue::{
 };
 use lyrics_core::synced_lyrics::{extract_lrc_payload, parse_lrc};
 
-impl LyricsGeneratorApp {
+impl LyricsTranscriberApp {
     pub(crate) fn generate_step_view(
         &mut self,
         theme: Theme,
@@ -1274,7 +1274,7 @@ fn reader_scrollbar(
     theme: Theme,
     id: &'static str,
     target: ReaderScrollbarDragTarget,
-    entity: Entity<LyricsGeneratorApp>,
+    entity: Entity<LyricsTranscriberApp>,
 ) -> AnyElement {
     div()
         .w(px(16.0))
@@ -1466,7 +1466,7 @@ fn reader_scrollbar_geometry(
     ))
 }
 
-fn update_reader_scrollbar_drag(app: &mut LyricsGeneratorApp, pointer_y: f32) {
+fn update_reader_scrollbar_drag(app: &mut LyricsTranscriberApp, pointer_y: f32) {
     let Some(gesture) = app.reader_scrollbar_drag.clone() else {
         return;
     };
@@ -1480,7 +1480,7 @@ fn update_reader_scrollbar_drag(app: &mut LyricsGeneratorApp, pointer_y: f32) {
     apply_reader_scroll_position(&gesture.target, fraction * max_scroll_offset);
 }
 
-fn finish_reader_scrollbar_drag(app: &mut LyricsGeneratorApp) {
+fn finish_reader_scrollbar_drag(app: &mut LyricsTranscriberApp) {
     if let Some(gesture) = app.reader_scrollbar_drag.take() {
         if let ReaderScrollbarDragTarget::List(state) = gesture.target {
             state.scrollbar_drag_ended();
@@ -1500,7 +1500,7 @@ fn apply_reader_scroll_position(target: &ReaderScrollbarDragTarget, scroll_top: 
 }
 
 fn transcript_block_label(
-    app: &LyricsGeneratorApp,
+    app: &LyricsTranscriberApp,
     theme: Theme,
     block: &GenerationTranscriptBlock,
 ) -> (String, gpui::Rgba, bool) {

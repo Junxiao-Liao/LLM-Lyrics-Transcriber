@@ -130,9 +130,9 @@ fn send_audio_chat_request<'stream>(
                 request = request
                     .header(
                         "HTTP-Referer",
-                        "https://github.com/Junxiao-Liao/lyrics-generator",
+                        "https://github.com/Junxiao-Liao/LLM-Lyrics-Transcriber",
                     )
-                    .header("X-Title", "Lyrics Generator");
+                    .header("X-Title", "LLM Lyrics Transcriber");
             }
             request
         })

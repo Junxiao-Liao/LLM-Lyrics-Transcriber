@@ -32,7 +32,7 @@ jobs:
       - name: Install cargo-packager
         run: cargo install cargo-packager --locked --version 0.11.8
       - name: Build release binary
-        run: cargo build --release --locked -p lyrics-generator
+        run: cargo build --release --locked -p llm-lyrics-transcriber
       - name: Package AppImage and Debian bundle
         run: |
           mkdir -p "$HOME/.cache/.cargo-packager/AppImage"
@@ -46,8 +46,8 @@ jobs:
           test -n "$(find target/packaging-dry-run -name '*.AppImage' | head -n 1)"
           deb=$(find target/packaging-dry-run -name '*.deb' | head -n 1)
           test -n "$deb"
-          dpkg-deb --info "$deb" | grep -q "Maintainer: Lyrics Generator contributors"
+          dpkg-deb --info "$deb" | grep -q "Maintainer: LLM Lyrics Transcriber contributors"
           dpkg-deb --info "$deb" | grep -q "Depends: .*libasound2"
           rm -rf target/deb-inspect
           dpkg-deb -R "$deb" target/deb-inspect
-          grep -q "StartupWMClass=dev.lyrics-generator.app" target/deb-inspect/usr/share/applications/lyrics-generator.desktop
+          grep -q "StartupWMClass=dev.lyrics-generator.app" target/deb-inspect/usr/share/applications/llm-lyrics-transcriber.desktop

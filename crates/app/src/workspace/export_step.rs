@@ -1,4 +1,4 @@
-use crate::app_view::LyricsGeneratorApp;
+use crate::app_view::LyricsTranscriberApp;
 use crate::theme::Theme;
 use crate::ui_controls::{
     body_text, button_with_handler, caption_text, chip_with_handler, label_text, section_title,
@@ -10,7 +10,7 @@ use lyrics_core::output_file_naming::{render_output_file_name, render_output_fil
 use lyrics_core::song_queue::{AudioEmbeddingTarget, SongQueueStatus};
 use lyrics_core::synced_lyrics::{format_lrc, format_plain_text};
 
-impl LyricsGeneratorApp {
+impl LyricsTranscriberApp {
     pub(crate) fn choose_output_directory(&mut self, cx: &mut Context<Self>) {
         let dialog = rfd::AsyncFileDialog::new().pick_folder();
         cx.spawn(async move |this, cx| {

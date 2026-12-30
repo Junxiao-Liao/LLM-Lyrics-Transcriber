@@ -43,7 +43,7 @@ use std::time::{Duration, Instant};
 use uuid::Uuid;
 
 actions!(
-    lyrics_generator_app,
+    lyrics_transcriber_app,
     [
         ShowWorkspace,
         ShowModelsApi,
@@ -182,7 +182,7 @@ pub(crate) struct ApplicationTextInputs {
     pub(crate) output_file_name_pattern_input: Entity<TextInput>,
 }
 
-pub struct LyricsGeneratorApp {
+pub struct LyricsTranscriberApp {
     pub(crate) focus_handle: FocusHandle,
     pub(crate) paths: AppPaths,
     pub(crate) settings: AppSettings,
@@ -257,7 +257,7 @@ pub struct LyricsGeneratorApp {
     pub(crate) next_toast_id: u64,
 }
 
-impl LyricsGeneratorApp {
+impl LyricsTranscriberApp {
     pub(crate) fn new(cx: &mut Context<Self>, text_inputs: ApplicationTextInputs) -> Self {
         let ApplicationTextInputs {
             api_endpoint_input,
@@ -2761,13 +2761,13 @@ pub(crate) fn format_duration_milliseconds(milliseconds: u64) -> String {
     format!("{:02}:{:02}", total_seconds / 60, total_seconds % 60)
 }
 
-impl Focusable for LyricsGeneratorApp {
+impl Focusable for LyricsTranscriberApp {
     fn focus_handle(&self, _: &gpui::App) -> FocusHandle {
         self.focus_handle.clone()
     }
 }
 
-impl Render for LyricsGeneratorApp {
+impl Render for LyricsTranscriberApp {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         if self.workspace_step != WorkspaceStep::Adjust {
             self.tap_to_sync_active = false;
@@ -2789,7 +2789,7 @@ impl Render for LyricsGeneratorApp {
             .flex_col()
             .bg(theme.canvas)
             .text_color(theme.text_primary)
-            .key_context("LyricsGeneratorApp")
+            .key_context("LyricsTranscriberApp")
             .track_focus(&self.focus_handle(cx))
             .on_key_down(cx.listener(|this, event: &gpui::KeyDownEvent, window, cx| {
                 let playback_shortcut_context = this.active_tab == AppTab::Workspace

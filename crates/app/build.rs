@@ -4,8 +4,8 @@ fn main() {
     {
         let mut resource = winresource::WindowsResource::new();
         resource.set_icon_with_id("packaging-icons/icon.ico", "1");
-        resource.set("ProductName", "Lyrics Generator");
-        resource.set("FileDescription", "Lyrics Generator");
+        resource.set("ProductName", "LLM Lyrics Transcriber");
+        resource.set("FileDescription", "LLM Lyrics Transcriber");
         resource
             .compile()
             .expect("failed to compile Windows icon resource");

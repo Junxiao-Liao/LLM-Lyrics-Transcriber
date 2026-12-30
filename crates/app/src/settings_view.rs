@@ -1,4 +1,4 @@
-use crate::app_view::{BackgroundEvent, LyricsGeneratorApp, ToastKind};
+use crate::app_view::{BackgroundEvent, LyricsTranscriberApp, ToastKind};
 use crate::theme::Theme;
 use crate::ui_controls::{
     body_text, button_with_handler, button_with_id, caption_text, chip_with_handler, chip_with_id,
@@ -16,7 +16,7 @@ use lyrics_storage::app_settings::{
 };
 use lyrics_storage::localization::UiLanguage;
 
-impl LyricsGeneratorApp {
+impl LyricsTranscriberApp {
     pub(crate) fn settings_view(&mut self, theme: Theme, cx: &mut Context<Self>) -> AnyElement {
         div()
             .id("settings-scroll")
@@ -114,7 +114,7 @@ impl LyricsGeneratorApp {
             .unwrap_or(stored_fraction);
         let display_percent = gesture
             .map(|gesture| {
-                LyricsGeneratorApp::font_scale_percent_from_fraction(gesture.preview_fraction)
+                LyricsTranscriberApp::font_scale_percent_from_fraction(gesture.preview_fraction)
             })
             .unwrap_or(percent);
         let entity = cx.entity();
@@ -228,7 +228,9 @@ impl LyricsGeneratorApp {
                             viewport_height: f32::from(window.viewport_size().height),
                         };
                         if let Some(fraction) =
-                            LyricsGeneratorApp::font_scale_fraction_for_gesture(&gesture, pointer_x)
+                            LyricsTranscriberApp::font_scale_fraction_for_gesture(
+                                &gesture, pointer_x,
+                            )
                         {
                             gesture.preview_fraction = fraction;
                         }

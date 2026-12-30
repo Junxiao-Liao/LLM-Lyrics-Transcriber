@@ -3254,6 +3254,24 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "02b614978e47ce529faee66579f2b2fe19c94aa96d910a6a9a8043b2b02d8175"
 
 [[package]]
+name = "llm-lyrics-transcriber"
+version = "0.0.1-alpha.6"
+dependencies = [
+ "anyhow",
+ "async-channel",
+ "gpui",
+ "gpui_platform",
+ "lyrics_audio",
+ "lyrics_core",
+ "lyrics_runtime",
+ "lyrics_storage",
+ "rfd",
+ "unicode-segmentation",
+ "uuid",
+ "winresource",
+]
+
+[[package]]
 name = "lock_api"
 version = "0.4.14"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3331,24 +3349,6 @@ checksum = "5c463f9c428b7fc5ec885dcd39ce4aa61e29111d0e33483f6f98c74e89d8621e"
 dependencies = [
  "lyon_geom",
  "num-traits",
-]
-
-[[package]]
-name = "lyrics-generator"
-version = "0.0.1-alpha.6"
-dependencies = [
- "anyhow",
- "async-channel",
- "gpui",
- "gpui_platform",
- "lyrics_audio",
- "lyrics_core",
- "lyrics_runtime",
- "lyrics_storage",
- "rfd",
- "unicode-segmentation",
- "uuid",
- "winresource",
 ]
 
 [[package]]

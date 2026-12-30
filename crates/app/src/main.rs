@@ -11,11 +11,14 @@ mod ui_controls;
 mod workspace;
 
 use app_view::{
-    AddSongs, ApplicationTextInputs, CancelBatch, GenerateAllLyrics, LyricsGeneratorApp,
+    AddSongs, ApplicationTextInputs, CancelBatch, GenerateAllLyrics, LyricsTranscriberApp,
     RedoLyricChange, ShowModelsApi, ShowSettings, ShowWorkspace, UndoLyricChange,
 };
 use embedded_assets::EmbeddedAssets;
-use gpui::{px, size, App, AppContext, Bounds, Focusable, TaskExt, WindowBounds, WindowOptions};
+use gpui::{
+    px, size, App, AppContext, Bounds, Focusable, TaskExt, TitlebarOptions, WindowBounds,
+    WindowOptions,
+};
 use lyrics_storage::app_paths::AppPaths;
 use lyrics_storage::application_log::install_panic_log_hook;
 use text_input::{bind_text_input_keys, key_binding};
@@ -31,32 +34,47 @@ fn main() {
         .run(|cx: &mut App| {
             bind_text_input_keys(cx);
             cx.bind_keys([
-                key_binding("secondary-1", ShowWorkspace, Some("LyricsGeneratorApp"), cx),
-                key_binding("secondary-2", ShowModelsApi, Some("LyricsGeneratorApp"), cx),
-                key_binding("secondary-3", ShowSettings, Some("LyricsGeneratorApp"), cx),
-                key_binding("secondary-i", AddSongs, Some("LyricsGeneratorApp"), cx),
+                key_binding(
+                    "secondary-1",
+                    ShowWorkspace,
+                    Some("LyricsTranscriberApp"),
+                    cx,
+                ),
+                key_binding(
+                    "secondary-2",
+                    ShowModelsApi,
+                    Some("LyricsTranscriberApp"),
+                    cx,
+                ),
+                key_binding(
+                    "secondary-3",
+                    ShowSettings,
+                    Some("LyricsTranscriberApp"),
+                    cx,
+                ),
+                key_binding("secondary-i", AddSongs, Some("LyricsTranscriberApp"), cx),
                 key_binding(
                     "secondary-g",
                     GenerateAllLyrics,
-                    Some("LyricsGeneratorApp"),
+                    Some("LyricsTranscriberApp"),
                     cx,
                 ),
                 key_binding(
                     "secondary-shift-c",
                     CancelBatch,
-                    Some("LyricsGeneratorApp"),
+                    Some("LyricsTranscriberApp"),
                     cx,
                 ),
                 key_binding(
                     "secondary-z",
                     UndoLyricChange,
-                    Some("LyricsGeneratorApp"),
+                    Some("LyricsTranscriberApp"),
                     cx,
                 ),
                 key_binding(
                     "secondary-shift-z",
                     RedoLyricChange,
-                    Some("LyricsGeneratorApp"),
+                    Some("LyricsTranscriberApp"),
                     cx,
                 ),
             ]);
@@ -65,6 +83,10 @@ fn main() {
                 WindowOptions {
                     window_bounds: Some(WindowBounds::Windowed(bounds)),
                     window_min_size: Some(size(px(900.0), px(600.0))),
+                    titlebar: Some(TitlebarOptions {
+                        title: Some("LLM Lyrics Transcriber".into()),
+                        ..Default::default()
+                    }),
                     app_id: Some("dev.lyrics-generator.app".to_string()),
                     focus: true,
                     ..Default::default()
@@ -86,7 +108,7 @@ fn main() {
                         output_file_name_pattern_input: cx
                             .new(|cx| text_input::TextInput::new(cx, "", "")),
                     };
-                    cx.new(|cx| LyricsGeneratorApp::new(cx, text_inputs))
+                    cx.new(|cx| LyricsTranscriberApp::new(cx, text_inputs))
                 },
             );
             cx.spawn(async move |cx| {

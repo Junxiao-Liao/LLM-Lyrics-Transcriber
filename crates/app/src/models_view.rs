@@ -1,4 +1,4 @@
-use crate::app_view::{BackgroundEvent, LyricsGeneratorApp, ToastKind};
+use crate::app_view::{BackgroundEvent, LyricsTranscriberApp, ToastKind};
 use crate::theme::Theme;
 use crate::ui_controls::{
     body_text, button_with_handler, caption_text, chip_with_handler, label_text, section_title,
@@ -13,7 +13,7 @@ use lyrics_storage::secret_store::{
     delete_profile_api_key, inspect_saved_api_key, store_profile_api_key, SecretStorageBackend,
 };
 
-impl LyricsGeneratorApp {
+impl LyricsTranscriberApp {
     pub(crate) fn models_api_view(&mut self, theme: Theme, cx: &mut Context<Self>) -> AnyElement {
         div()
             .id("models-api-scroll")

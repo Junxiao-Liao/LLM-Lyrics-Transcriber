@@ -1,4 +1,4 @@
-use crate::app_view::{format_duration_milliseconds, LyricsGeneratorApp};
+use crate::app_view::{format_duration_milliseconds, LyricsTranscriberApp};
 use crate::theme::Theme;
 use crate::ui_controls::{
     body_text, button_with_handler, caption_text, chip_with_handler, label_text, monospace_caption,
@@ -30,7 +30,7 @@ fn adjust_song_view_state(song: &lyrics_core::song_queue::SongQueueItem) -> Adju
     }
 }
 
-impl LyricsGeneratorApp {
+impl LyricsTranscriberApp {
     pub(crate) fn adjust_step_view(&mut self, theme: Theme, cx: &mut Context<Self>) -> AnyElement {
         let songs_with_lyrics = self
             .songs

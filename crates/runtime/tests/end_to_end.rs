@@ -27,8 +27,8 @@ use lyrics_runtime::batch::{BatchEvent, BatchRunnerHandle};
 use lyrics_runtime::model_catalog::discover_audio_models;
 use lyrics_runtime::updater::{
     check_for_updates_with_loopback_urls_for_testing,
-    download_and_verify_update_with_loopback_urls_for_testing, verify_download_integrity,
-    UpdateDistribution,
+    download_and_verify_update_with_loopback_urls_for_testing, extract_application_binary,
+    verify_download_integrity, UpdateDistribution,
 };
 use lyrics_storage::app_paths::{AppPaths, StorageMode};
 use lyrics_storage::app_settings::{load_settings, save_settings, AppSettings};
@@ -45,9 +45,9 @@ use uuid::Uuid;
 fn portable_mode_requires_explicit_marker_file() {
     let temporary = tempfile::tempdir().expect("temporary directory");
     let executable = temporary.path().join(if cfg!(windows) {
-        "lyrics-generator.exe"
+        "llm-lyrics-transcriber.exe"
     } else {
-        "lyrics-generator"
+        "llm-lyrics-transcriber"
     });
     std::fs::write(&executable, b"test executable").expect("write executable placeholder");
     std::fs::create_dir_all(temporary.path().join("data")).expect("create data directory");
@@ -171,10 +171,9 @@ fn openai_chat_audio_sends_real_audio_bytes_and_returns_lrc() {
     assert_eq!(decoded, original_bytes);
     let request_headers = String::from_utf8_lossy(&request).to_ascii_lowercase();
     assert!(request_headers.contains("authorization: bearer test-key"));
-    assert!(request_headers.contains("x-title: lyrics generator"));
-    assert!(
-        request_headers.contains("http-referer: https://github.com/junxiao-liao/lyrics-generator")
-    );
+    assert!(request_headers.contains("x-title: llm lyrics transcriber"));
+    assert!(request_headers
+        .contains("http-referer: https://github.com/junxiao-liao/llm-lyrics-transcriber"));
     let original_audio_bytes = std::fs::read(&audio_path).expect("read original audio");
     let embedded = export_song_lyrics(
         &audio_path,
@@ -2379,7 +2378,7 @@ fn updater_selects_newest_prerelease_asset_and_hard_rejects_tampered_downloads()
                 "version": "0.0.1-beta.1",
                 "prerelease": true,
                 "published_at": "2026-01-01T00:00:00Z",
-                "release_url": "https://github.com/Junxiao-Liao/lyrics-generator/releases/tag/0.0.1-beta.1",
+                "release_url": "https://github.com/Junxiao-Liao/LLM-Lyrics-Transcriber/releases/tag/0.0.1-beta.1",
                 "notes": "beta notes",
                 "assets": [
                     {
@@ -2522,7 +2521,7 @@ fn updater_falls_back_to_sha256sums_when_latest_manifest_is_missing() {
         "tar.gz"
     };
     let asset_name = format!(
-        "lyrics-generator-0.0.1-alpha.2-{platform}-{architecture}-portable.{archive_extension}"
+        "llm-lyrics-transcriber-0.0.1-alpha.2-{platform}-{architecture}-portable.{archive_extension}"
     );
     let checksum = "a".repeat(64);
     let asset_name_in_release = asset_name.clone();
@@ -2605,7 +2604,7 @@ fn updater_without_compatible_asset_surfaces_manual_release_fallback() {
                         "prerelease": true,
                         "draft": false,
                         "body": "manual fallback notes",
-                        "html_url": "https://github.com/Junxiao-Liao/lyrics-generator/releases/tag/0.0.1-alpha.2",
+                        "html_url": "https://github.com/Junxiao-Liao/LLM-Lyrics-Transcriber/releases/tag/0.0.1-alpha.2",
                         "assets": [
                             {
                                 "name": "SHA256SUMS.txt",
@@ -2635,7 +2634,7 @@ fn updater_without_compatible_asset_surfaces_manual_release_fallback() {
     assert!(update.asset.is_none());
     assert_eq!(
         update.release_url,
-        "https://github.com/Junxiao-Liao/lyrics-generator/releases/tag/0.0.1-alpha.2"
+        "https://github.com/Junxiao-Liao/LLM-Lyrics-Transcriber/releases/tag/0.0.1-alpha.2"
     );
     assert_eq!(update.notes.as_deref(), Some("manual fallback notes"));
     release_server.join().expect("release server");
@@ -2666,7 +2665,7 @@ fn updater_rejects_unsafe_manifest_asset_file_names() {
             json_response(json!({
                 "version": "0.0.1-alpha.2",
                 "prerelease": true,
-                "release_url": "https://github.com/Junxiao-Liao/lyrics-generator/releases/tag/0.0.1-alpha.2",
+                "release_url": "https://github.com/Junxiao-Liao/LLM-Lyrics-Transcriber/releases/tag/0.0.1-alpha.2",
                 "notes": "alpha 2",
                 "assets": [{
                     "platform": "linux",
@@ -4644,6 +4643,40 @@ fn settings_font_scale_migrates_and_normalizes_schema_v4() {
         assert_eq!(loaded.settings.schema_version, 4);
         assert_eq!(loaded.settings.ui.font_scale_percent, expected_percent);
     }
+}
+
+#[test]
+fn portable_update_archive_contains_the_renamed_application_binary() {
+    let temporary = tempfile::tempdir().expect("temporary directory");
+    let binary_name = format!("llm-lyrics-transcriber{}", std::env::consts::EXE_SUFFIX);
+    let archive_path = temporary.path().join("update-portable.tar.gz");
+    let archive_file = std::fs::File::create(&archive_path).expect("create archive");
+    let mut archive = tar::Builder::new(flate2::write::GzEncoder::new(
+        archive_file,
+        flate2::Compression::default(),
+    ));
+    let contents = b"new application".as_slice();
+    let mut header = tar::Header::new_gnu();
+    header.set_size(contents.len() as u64);
+    header.set_mode(0o755);
+    header.set_cksum();
+    archive
+        .append_data(
+            &mut header,
+            format!("llm-lyrics-transcriber-portable/{binary_name}"),
+            contents,
+        )
+        .expect("append application");
+    archive
+        .into_inner()
+        .and_then(|encoder| encoder.finish())
+        .expect("finish archive");
+    let extracted = extract_application_binary(&archive_path, &temporary.path().join("staging"))
+        .expect("find application binary");
+    assert_eq!(
+        std::fs::read(extracted).expect("read application"),
+        contents
+    );
 }
 
 fn multipart_form_field(request: &[u8], field_name: &str) -> Option<String> {

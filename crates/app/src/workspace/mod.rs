@@ -3,7 +3,7 @@ pub mod export_step;
 pub mod generate_step;
 pub mod import_step;
 
-use crate::app_view::LyricsGeneratorApp;
+use crate::app_view::LyricsTranscriberApp;
 use crate::theme::Theme;
 use crate::ui_controls::caption_text;
 use gpui::{div, prelude::*, px, AnyElement, App, ClickEvent, Context, SharedString, Window};
@@ -17,7 +17,7 @@ pub(crate) enum WorkspaceStep {
     Export,
 }
 
-impl LyricsGeneratorApp {
+impl LyricsTranscriberApp {
     pub(crate) fn workspace_view(
         &mut self,
         theme: Theme,
@@ -291,7 +291,7 @@ pub(crate) fn active_batch_phase_key(
 }
 
 pub(crate) fn queue_status_label(
-    app: &LyricsGeneratorApp,
+    app: &LyricsTranscriberApp,
     status: &SongQueueStatus,
 ) -> &'static str {
     match status {

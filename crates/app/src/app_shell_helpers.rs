@@ -1,4 +1,4 @@
-use crate::app_view::{AppTab, LyricsGeneratorApp, ToastKind};
+use crate::app_view::{AppTab, LyricsTranscriberApp, ToastKind};
 use crate::theme::{with_alpha, Theme};
 use crate::ui_controls::{
     body_text, button_with_handler, button_with_id, caption_text, chip_with_handler, section_title,
@@ -8,7 +8,7 @@ use crate::workspace::{active_batch_phase_key, queue_status_label};
 use gpui::{div, img, prelude::*, px, AnyElement, Context, MouseButton};
 use lyrics_core::song_queue::SongQueueStatus;
 
-impl LyricsGeneratorApp {
+impl LyricsTranscriberApp {
     pub(crate) fn top_bar(
         &mut self,
         theme: Theme,

@@ -1,4 +1,4 @@
-use crate::app_view::{format_duration_milliseconds, LyricsGeneratorApp};
+use crate::app_view::{format_duration_milliseconds, LyricsTranscriberApp};
 use crate::theme::Theme;
 use crate::ui_controls::{
     body_text, button_with_handler, caption_text, section_title, status_badge,
@@ -7,7 +7,7 @@ use crate::ui_controls::{
 use crate::workspace::{song_display_name, WorkspaceStep};
 use gpui::{div, prelude::*, px, AnyElement, Context, ExternalPaths};
 
-impl LyricsGeneratorApp {
+impl LyricsTranscriberApp {
     pub(crate) fn import_step_view(&mut self, theme: Theme, cx: &mut Context<Self>) -> AnyElement {
         let compact = !self.songs.is_empty();
         let rows = self

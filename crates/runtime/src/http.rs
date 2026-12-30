@@ -37,7 +37,10 @@ pub fn blocking_client(timeout_seconds: u64) -> Result<reqwest::blocking::Client
         reqwest::blocking::Client::builder()
             .connect_timeout(CONNECT_TIMEOUT)
             .timeout(Duration::from_secs(timeout_seconds))
-            .user_agent(concat!("lyrics-generator/", env!("CARGO_PKG_VERSION")))
+            .user_agent(concat!(
+                "llm-lyrics-transcriber/",
+                env!("CARGO_PKG_VERSION")
+            ))
             .build()
             .context("failed to create HTTP client")
     })
@@ -56,7 +59,10 @@ pub fn streaming_client(idle_timeout_seconds: u64) -> Result<reqwest::Client> {
     let client = reqwest::Client::builder()
         .connect_timeout(CONNECT_TIMEOUT)
         .read_timeout(Duration::from_secs(idle_timeout_seconds))
-        .user_agent(concat!("lyrics-generator/", env!("CARGO_PKG_VERSION")))
+        .user_agent(concat!(
+            "llm-lyrics-transcriber/",
+            env!("CARGO_PKG_VERSION")
+        ))
         .build()
         .context("failed to create streaming HTTP client")?;
     clients.insert(idle_timeout_seconds, client.clone());
