@@ -68,6 +68,7 @@ impl LyricsTranscriberApp {
                     song.last_embedded_path = result.embedded_audio_path;
                     song.last_lrc_path = result.lrc_path;
                 }
+                self.export_selected_song_ids.remove(&song_id);
             }
             BatchEvent::BatchFinished { .. } => self.finish_batch(cx),
         }

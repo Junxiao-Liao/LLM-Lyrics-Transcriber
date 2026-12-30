@@ -7,7 +7,12 @@ use crate::theme::Theme;
 use gpui::{div, prelude::*, px, AnyElement, Context};
 
 impl LyricsTranscriberApp {
-    pub(super) fn song_header(&self, theme: Theme, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn song_header(
+        &self,
+        theme: Theme,
+        narrow: bool,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         div()
             .flex_none()
             .min_h(theme.control_size(60.0))
@@ -18,19 +23,25 @@ impl LyricsTranscriberApp {
             .gap_3()
             .border_b_1()
             .border_color(theme.border_subtle)
+            .when(narrow, |header| header.flex_wrap())
             .map(|header| {
                 if self.model_connection.setup_step.is_some() {
                     header
                         .justify_end()
                         .child(self.setup_language_choice(theme, cx))
                 } else {
-                    header
-                        .child(self.song_heading(theme))
-                        .children(
-                            self.selected_song()
-                                .map(|_| self.song_tool_buttons(theme, cx)),
+                    let tools = self
+                        .selected_song()
+                        .map(|_| self.song_tool_buttons(theme, cx));
+                    let main_actions = self.main_action_buttons(theme, narrow, cx);
+                    let header = header.child(self.song_heading(theme));
+                    if narrow {
+                        header.child(main_actions).children(
+                            tools.map(|tools| div().w_full().flex().justify_end().child(tools)),
                         )
-                        .child(self.main_action_buttons(theme, cx))
+                    } else {
+                        header.children(tools).child(main_actions)
+                    }
                 }
             })
             .into_any_element()

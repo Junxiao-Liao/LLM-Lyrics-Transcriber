@@ -86,6 +86,7 @@ fn shortcut_label(keystrokes: &str) -> String {
             "shift" => "Shift".to_string(),
             "space" => "Space".to_string(),
             "comma" => ",".to_string(),
+            "delete" => "Delete".to_string(),
             "escape" => "Esc".to_string(),
             "left" => "←".to_string(),
             "right" => "→".to_string(),

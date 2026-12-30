@@ -91,7 +91,7 @@ impl LyricsTranscriberApp {
         input.update(cx, |input, cx| input.focus_and_select_all(window, cx));
     }
 
-    pub(super) fn focus_model_search(&self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn focus_model_search(&self, window: &mut Window, cx: &mut Context<Self>) {
         self.text_inputs.model_search.update(cx, |input, cx| {
             input.set_content("");
             input.focus_and_select_all(window, cx);
@@ -166,6 +166,14 @@ impl LyricsTranscriberApp {
             self.forget_connection_test();
         }
         cx.notify();
+    }
+
+    pub(crate) fn edit_request_timeout(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.show_screen(AppScreen::Settings, cx);
+        self.model_connection.advanced_details_open = true;
+        self.text_inputs
+            .request_timeout
+            .update(cx, |input, cx| input.focus_and_select_all(window, cx));
     }
 
     pub(crate) fn edit_api_key(&mut self, window: &mut Window, cx: &mut Context<Self>) {

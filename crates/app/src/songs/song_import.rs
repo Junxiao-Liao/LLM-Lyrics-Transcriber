@@ -58,7 +58,7 @@ impl LyricsTranscriberApp {
         );
     }
 
-    fn report_skipped_files(
+    pub(super) fn report_skipped_files(
         &mut self,
         unsupported_count: usize,
         duplicate_count: usize,
@@ -70,7 +70,7 @@ impl LyricsTranscriberApp {
         ]
         .into_iter()
         .filter(|(count, _)| *count > 0)
-        .map(|(count, key)| self.text_with(key, &[("count", &count.to_string())]))
+        .map(|(count, key)| self.counted_text(key, count))
         .collect::<Vec<_>>()
         .join(" · ");
         if !message.is_empty() {
@@ -108,7 +108,7 @@ impl LyricsTranscriberApp {
     }
 }
 
-fn canonical_path(path: &Path) -> PathBuf {
+pub(super) fn canonical_path(path: &Path) -> PathBuf {
     path.canonicalize().unwrap_or_else(|_| path.to_path_buf())
 }
 

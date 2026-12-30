@@ -20,7 +20,9 @@ impl LyricsTranscriberApp {
         line_index: usize,
         cx: &mut Context<Self>,
     ) {
-        self.commit_lyric_line_edit(cx);
+        let Some(line_index) = self.line_index_after_closing_edit(line_index, cx) else {
+            return;
+        };
         self.offset_input_invalid = false;
         self.selected_line_index = Some(line_index);
         let menu = OpenMenu::TimestampOffset { line_index };
@@ -116,6 +118,7 @@ impl LyricsTranscriberApp {
             .into_any_element();
         popover(
             theme,
+            &self.floating_layer_focus_handle,
             Anchor::TopLeft,
             content,
             cx.listener(|this, _, window, cx| {

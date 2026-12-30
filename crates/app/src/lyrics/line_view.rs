@@ -209,13 +209,24 @@ impl LyricsTranscriberApp {
                 }),
             )
             .when(selected, |element| {
-                element.on_scroll(cx.listener(move |this, event: &ScrollEvent, _, cx| {
-                    let distance = event.delta.pixel_delta(px(20.0)).y;
-                    if distance != px(0.0) {
-                        cx.stop_propagation();
-                        this.scroll_timestamp(line_index, distance > px(0.0), cx);
-                    }
-                }))
+                element
+                    .tab_index(0)
+                    .focus_visible(move |style| style.border_2().border_color(theme.border_focus))
+                    .on_click(
+                        cx.listener(move |this, event: &gpui::ClickEvent, window, cx| {
+                            if event.is_keyboard() {
+                                cx.stop_propagation();
+                                this.begin_timestamp_edit(line_index, window, cx);
+                            }
+                        }),
+                    )
+                    .on_scroll(cx.listener(move |this, event: &ScrollEvent, _, cx| {
+                        let distance = event.delta.pixel_delta(px(20.0)).y;
+                        if distance != px(0.0) {
+                            cx.stop_propagation();
+                            this.scroll_timestamp(line_index, distance > px(0.0), cx);
+                        }
+                    }))
             })
             .into_any_element()
     }
@@ -237,13 +248,14 @@ impl LyricsTranscriberApp {
                         Icon::ClockShift,
                         self.text("shift-times"),
                     )
-                    .selected(menu_open),
+                    .selected(menu_open)
+                    .tooltip_hidden(menu_open),
                     cx.listener(move |this, _, _, cx| {
                         this.toggle_timestamp_offset_menu(line_index, cx)
                     }),
                 )
                 .size(theme.control_size(28.0))
-                .tab_stop(false),
+                .tab_stop(self.selected_line_index == Some(line_index)),
             )
             .when(menu_open, |element| {
                 element.child(
@@ -314,11 +326,15 @@ impl LyricsTranscriberApp {
         group: SharedString,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        let selected = self.selected_line_index == Some(line_index);
         div()
             .flex_none()
             .flex()
-            .invisible()
-            .group_hover(group, |style| style.visible())
+            .when(!selected, |element| {
+                element
+                    .invisible()
+                    .group_hover(group, |style| style.visible())
+            })
             .child(
                 icon_button(
                     theme,
@@ -331,7 +347,7 @@ impl LyricsTranscriberApp {
                         this.insert_line_below(line_index, window, cx)
                     }),
                 )
-                .tab_stop(false),
+                .tab_stop(selected),
             )
             .child(
                 icon_button(
@@ -344,7 +360,7 @@ impl LyricsTranscriberApp {
                     .shortcut("delete"),
                     cx.listener(move |this, _, _, cx| this.delete_line(line_index, cx)),
                 )
-                .tab_stop(false),
+                .tab_stop(selected),
             )
             .into_any_element()
     }

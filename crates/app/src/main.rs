@@ -2,6 +2,7 @@
 
 mod application;
 mod controls;
+mod departure;
 mod export;
 mod generation;
 mod icons;
@@ -59,6 +60,12 @@ fn main() {
                             app.apply_input_theme_for_appearance(window.appearance(), cx);
                         })
                         .detach();
+                        let application = cx.entity().downgrade();
+                        window.on_window_should_close(cx, move |_, cx| {
+                            application
+                                .update(cx, |app, cx| app.window_can_close(cx))
+                                .unwrap_or(true)
+                        });
                         window.focus(&app.focus_handle(cx), cx);
                         cx.activate(true);
                     })?;

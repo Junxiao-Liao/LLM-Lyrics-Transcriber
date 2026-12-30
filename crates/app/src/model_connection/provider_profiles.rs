@@ -3,7 +3,7 @@ use super::{ConnectionTestState, ModelListState};
 use crate::application::LyricsTranscriberApp;
 use crate::notifications::{NotificationAction, NotificationKind};
 use gpui::Context;
-use lyrics_core::api_provider::{ApiProviderPreset, ApiProviderProfile};
+use lyrics_core::api_provider::{ApiProviderPreset, ApiProviderProfile, DiscoveredThinkingSupport};
 use lyrics_core::thinking_effort::ThinkingEffort;
 use lyrics_runtime::http::{is_loopback_url, normalize_base_url};
 use lyrics_storage::secret_store::{
@@ -19,6 +19,12 @@ pub(crate) struct RemovedProviderProfile {
     was_active: bool,
     saved_api_key: Option<String>,
     session_api_key: Option<String>,
+}
+
+#[derive(Clone, Debug, Default)]
+pub(crate) struct ChosenModel {
+    model_id: String,
+    thinking_support: Option<DiscoveredThinkingSupport>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -115,13 +121,29 @@ impl LyricsTranscriberApp {
             return;
         }
         self.commit_typed_api_key(cx);
+        let Some(profile) = self.active_profile() else {
+            return;
+        };
+        self.model_connection.models_chosen_before.insert(
+            (profile.id, profile.preset),
+            ChosenModel {
+                model_id: profile.selected_model_id,
+                thinking_support: profile.discovered_thinking_support,
+            },
+        );
+        let chosen_model = self
+            .model_connection
+            .models_chosen_before
+            .get(&(profile.id, preset))
+            .cloned()
+            .unwrap_or_default();
         self.change_active_profile(
             |profile| {
                 profile.preset = preset;
                 profile.protocol = preset.protocol();
                 profile.display_name = preset.label().to_string();
-                profile.selected_model_id.clear();
-                profile.discovered_thinking_support = None;
+                profile.selected_model_id = chosen_model.model_id;
+                profile.discovered_thinking_support = chosen_model.thinking_support;
             },
             cx,
         );

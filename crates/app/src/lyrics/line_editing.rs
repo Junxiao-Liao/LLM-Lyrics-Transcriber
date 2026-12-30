@@ -21,8 +21,29 @@ pub(crate) struct LyricLineEdit {
 }
 
 impl LyricsTranscriberApp {
-    pub(crate) fn select_lyric_line(&mut self, line_index: usize, cx: &mut Context<Self>) {
+    pub(super) fn line_index_after_closing_edit(
+        &mut self,
+        line_index: usize,
+        cx: &mut Context<Self>,
+    ) -> Option<usize> {
+        let inserted_line = self
+            .lyric_line_edit
+            .filter(|edit| edit.newly_inserted)
+            .map(|edit| edit.line_index);
+        let line_count = |app: &Self| app.selected_lyrics().map_or(0, |lyrics| lyrics.lines.len());
+        let previous_line_count = line_count(self);
         self.commit_lyric_line_edit(cx);
+        match inserted_line.filter(|_| line_count(self) < previous_line_count) {
+            Some(discarded_line) if discarded_line == line_index => None,
+            Some(discarded_line) if discarded_line < line_index => Some(line_index - 1),
+            _ => Some(line_index),
+        }
+    }
+
+    pub(crate) fn select_lyric_line(&mut self, line_index: usize, cx: &mut Context<Self>) {
+        let Some(line_index) = self.line_index_after_closing_edit(line_index, cx) else {
+            return;
+        };
         self.selected_line_index = Some(line_index);
         self.last_timestamp_scroll = None;
         if let Some(start) = self.selected_lyrics().and_then(|lyrics| {
@@ -62,10 +83,12 @@ impl LyricsTranscriberApp {
         if !self.selected_lyrics_are_editable() {
             return;
         }
-        self.commit_lyric_line_edit(cx);
-        let Some(line) = self
-            .selected_lyrics()
-            .and_then(|lyrics| lyrics.lines.get(line_index).cloned())
+        let Some((line_index, line)) = self
+            .line_index_after_closing_edit(line_index, cx)
+            .zip(self.selected_lyrics())
+            .and_then(|(line_index, lyrics)| {
+                Some((line_index, lyrics.lines.get(line_index)?.clone()))
+            })
         else {
             return;
         };
@@ -174,13 +197,17 @@ impl LyricsTranscriberApp {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.commit_lyric_line_edit(cx);
+        let Some(line_index) = self.line_index_after_closing_edit(line_index, cx) else {
+            return;
+        };
         self.change_selected_lyrics(|lyrics| with_line_inserted_below(lyrics, line_index), cx);
         self.begin_lyric_line_edit(line_index + 1, LyricLineField::Text, true, window, cx);
     }
 
     pub(crate) fn delete_line(&mut self, line_index: usize, cx: &mut Context<Self>) {
-        self.lyric_line_edit = None;
+        let Some(line_index) = self.line_index_after_closing_edit(line_index, cx) else {
+            return;
+        };
         self.change_selected_lyrics(
             |lyrics| {
                 let mut changed = lyrics.clone();

@@ -21,8 +21,9 @@ impl LyricsTranscriberApp {
     }
 
     pub(crate) fn selected_lyrics_are_editable(&self) -> bool {
-        self.selected_song()
-            .is_some_and(|song| !song.status.is_active() && song.editable_lyrics().is_some())
+        self.selected_song().is_some_and(|song| {
+            self.song_can_be_exported(song) && !self.song_is_in_running_export(song.id)
+        })
     }
 
     pub(crate) fn change_selected_lyrics(
@@ -69,16 +70,19 @@ impl LyricsTranscriberApp {
         if !self.selected_lyrics_are_editable() {
             return;
         }
-        if let Some(song) = self.selected_song_mut() {
+        let changed_song_id = self.selected_song_mut().and_then(|song| {
             if let Some(current) = song.editable_lyrics() {
                 let (source, destination) = histories(song);
                 if let Some(replacement) = source.pop() {
                     destination.push(current);
                     song.generated_lyrics = Some(replacement);
                     song.status = SongQueueStatus::ReadyForReview;
+                    return Some(song.id);
                 }
             }
-        }
+            None
+        });
+        self.export_selected_song_ids.extend(changed_song_id);
         let line_count = self
             .selected_lyrics()
             .map_or(0, |lyrics| lyrics.lines.len());

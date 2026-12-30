@@ -178,13 +178,15 @@ impl LyricsTranscriberApp {
             }
             return;
         }
-        let summary = self.text_with(
-            "refinement-summary",
-            &[
-                ("lines", &changes.affected_line_count().to_string()),
-                ("times", &changes.shifted_timestamps.to_string()),
-            ],
-        );
+        let summary = [
+            ("lines-changed", changes.affected_line_count()),
+            ("times-moved", changes.shifted_timestamps),
+        ]
+        .into_iter()
+        .filter(|(_, count)| *count > 0)
+        .map(|(key, count)| self.counted_text(key, count))
+        .collect::<Vec<_>>()
+        .join(" · ");
         if let Some(song) = self.song_mut(song_id) {
             song.apply_refined_lyrics(lyrics, summary);
             song.refinement_streamed_output.clear();

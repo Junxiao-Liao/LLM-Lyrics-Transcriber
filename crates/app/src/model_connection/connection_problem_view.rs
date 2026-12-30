@@ -70,40 +70,23 @@ impl LyricsTranscriberApp {
     fn connection_problem_notice(
         &self,
         theme: Theme,
-        general_message_key: &str,
+        general_message_key: &'static str,
         reason: &str,
         buttons: Vec<AnyElement>,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let remedy = FailureRemedy::for_message(reason);
-        let message_key = match remedy {
-            FailureRemedy::CheckApiKey => "api-key-rejected",
-            FailureRemedy::CheckConnection => "provider-unreachable",
-            FailureRemedy::TryAgain => general_message_key,
-        };
-        let check_api_key = (remedy == FailureRemedy::CheckApiKey).then(|| {
-            button_with_icon(
-                theme,
-                "check-connection-api-key",
-                Icon::Key,
-                self.text("check-api-key"),
-                ButtonTone::Secondary,
-                true,
-                cx.listener(|this, _, window, cx| {
-                    this.open_menu = None;
-                    this.edit_api_key(window, cx);
-                }),
-            )
-            .into_any_element()
-        });
+        let remedy_button = self.failure_remedy_button(theme, remedy, cx);
         notice_bar(
             theme,
             Notice {
                 icon: Icon::ExclamationCircle,
                 color: theme.status_error,
-                message: self.text(message_key).to_string(),
+                message: self
+                    .text(remedy.message_key(general_message_key))
+                    .to_string(),
                 detail: Some(readable_failure_reason(reason)),
-                buttons: check_api_key.into_iter().chain(buttons).collect(),
+                buttons: remedy_button.into_iter().chain(buttons).collect(),
             },
         )
         .into_any_element()

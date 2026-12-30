@@ -1,6 +1,8 @@
 use super::SidePanel;
 use crate::application::LyricsTranscriberApp;
-use crate::controls::{button_with_icon, pressable, tooltip_with_shortcut, ButtonTone};
+use crate::controls::{
+    button_with_icon, icon_button, pressable, tooltip_with_shortcut, ButtonTone, IconButton,
+};
 use crate::generation::BatchKind;
 use crate::icons::{icon, turning_ring, Icon};
 use crate::theme::{with_alpha, Theme};
@@ -22,6 +24,9 @@ enum MainAction {
     ChangeOriginals {
         song_count: usize,
     },
+    SaveLrcBesideSongs {
+        song_count: usize,
+    },
     Stop {
         finished_count: usize,
         song_count: usize,
@@ -33,6 +38,7 @@ struct SongCounts {
     waiting: usize,
     next_generation: usize,
     exportable: usize,
+    chosen_for_export: usize,
 }
 
 impl LyricsTranscriberApp {
@@ -46,6 +52,7 @@ impl LyricsTranscriberApp {
                 .count(),
             next_generation: self.songs_for_next_generation().len(),
             exportable: self.exportable_songs().len(),
+            chosen_for_export: self.songs_chosen_for_export().len(),
         }
     }
 
@@ -90,9 +97,12 @@ impl LyricsTranscriberApp {
             return MainAction::AddSongs;
         }
         if self.open_side_panel == Some(SidePanel::Export) && counts.exportable > 0 {
-            let song_count = self.songs_chosen_for_export().len();
-            return if self.settings.export_preferences.needs_output_directory() {
+            let song_count = counts.chosen_for_export;
+            let preferences = &self.settings.export_preferences;
+            return if preferences.needs_output_directory() {
                 MainAction::ExportCopies { song_count }
+            } else if preferences.write_lrc_files && !preferences.embed_into_audio {
+                MainAction::SaveLrcBesideSongs { song_count }
             } else {
                 MainAction::ChangeOriginals { song_count }
             };
@@ -107,7 +117,7 @@ impl LyricsTranscriberApp {
             }
         } else {
             MainAction::OpenExport {
-                song_count: counts.exportable,
+                song_count: counts.chosen_for_export,
             }
         }
     }
@@ -117,7 +127,7 @@ impl LyricsTranscriberApp {
         match main_action {
             MainAction::Generate { .. } | MainAction::SetUpModel if counts.exportable > 0 => {
                 Some(MainAction::OpenExport {
-                    song_count: counts.exportable,
+                    song_count: counts.chosen_for_export,
                 })
             }
             MainAction::OpenExport { .. } if counts.next_generation > 0 && model_ready => {
@@ -129,7 +139,12 @@ impl LyricsTranscriberApp {
         }
     }
 
-    pub(super) fn main_action_buttons(&self, theme: Theme, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn main_action_buttons(
+        &self,
+        theme: Theme,
+        narrow: bool,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let model_ready = self.model_connection_is_ready();
         let main_action = self.main_action(model_ready);
         let secondary_action = self.secondary_action(main_action, model_ready);
@@ -139,10 +154,11 @@ impl LyricsTranscriberApp {
             .items_center()
             .gap_2()
             .children(
-                secondary_action
-                    .map(|action| self.action_button(theme, action, ButtonTone::Secondary, cx)),
+                secondary_action.map(|action| {
+                    self.action_button(theme, action, ButtonTone::Secondary, narrow, cx)
+                }),
             )
-            .child(self.action_button(theme, main_action, ButtonTone::Primary, cx))
+            .child(self.action_button(theme, main_action, ButtonTone::Primary, false, cx))
             .into_any_element()
     }
 
@@ -151,6 +167,7 @@ impl LyricsTranscriberApp {
         theme: Theme,
         action: MainAction,
         tone: ButtonTone,
+        icon_only: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         if let MainAction::Stop {
@@ -178,7 +195,11 @@ impl LyricsTranscriberApp {
             ),
             MainAction::OpenExport { song_count } => (
                 Icon::ExportTray,
-                self.counted_label("export", song_count),
+                if song_count == 0 {
+                    self.text("export-options").to_string()
+                } else {
+                    self.counted_label("export", song_count)
+                },
                 "secondary-e",
             ),
             MainAction::ExportCopies { song_count } => (
@@ -191,6 +212,11 @@ impl LyricsTranscriberApp {
                 self.counted_label("change-originals", song_count),
                 "secondary-e",
             ),
+            MainAction::SaveLrcBesideSongs { song_count } => (
+                Icon::FileText,
+                self.counted_text("save-lrc-beside-songs", song_count),
+                "secondary-e",
+            ),
             MainAction::Stop { .. } => (
                 Icon::Stop,
                 self.text("stop").to_string(),
@@ -199,31 +225,43 @@ impl LyricsTranscriberApp {
         };
         let enabled = match action {
             MainAction::Generate { song_count } => song_count > 0,
-            MainAction::ExportCopies { .. } | MainAction::ChangeOriginals { .. } => {
-                self.export_can_start()
-            }
+            MainAction::ExportCopies { .. }
+            | MainAction::ChangeOriginals { .. }
+            | MainAction::SaveLrcBesideSongs { .. } => self.export_can_start(),
             _ => true,
         };
+        let run_action = cx.listener(move |this: &mut Self, _: &gpui::ClickEvent, window, cx| {
+            match action {
+                MainAction::AddSongs => this.open_file_picker(cx),
+                MainAction::SetUpModel => this.open_model_setup(cx),
+                MainAction::Generate { .. } => this.start_batch_generation(cx),
+                MainAction::OpenExport { .. } => this.open_export_panel(cx),
+                MainAction::ExportCopies { .. }
+                | MainAction::ChangeOriginals { .. }
+                | MainAction::SaveLrcBesideSongs { .. } => this.start_export(cx),
+                MainAction::Stop { .. } => this.stop_running_work(cx),
+            }
+            this.focus_main_screen(window, cx);
+        });
+        let id = format!("action-{icon_name:?}");
+        if icon_only {
+            return icon_button(
+                theme,
+                IconButton::new(id, icon_name, label)
+                    .shortcut(shortcut)
+                    .enabled(enabled),
+                run_action,
+            )
+            .into_any_element();
+        }
         button_with_icon(
             theme,
-            format!("action-{icon_name:?}"),
+            id,
             icon_name,
             label.clone(),
             tone,
             enabled,
-            cx.listener(move |this, _, window, cx| {
-                match action {
-                    MainAction::AddSongs => this.open_file_picker(cx),
-                    MainAction::SetUpModel => this.open_model_setup(cx),
-                    MainAction::Generate { .. } => this.start_batch_generation(cx),
-                    MainAction::OpenExport { .. } => this.open_export_panel(cx),
-                    MainAction::ExportCopies { .. } | MainAction::ChangeOriginals { .. } => {
-                        this.start_export(cx)
-                    }
-                    MainAction::Stop { .. } => this.stop_running_work(cx),
-                }
-                this.focus_main_screen(window, cx);
-            }),
+            run_action,
         )
         .h(theme.control_size(38.0))
         .tooltip(tooltip_with_shortcut(theme, label, shortcut))

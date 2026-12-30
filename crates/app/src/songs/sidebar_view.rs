@@ -87,12 +87,18 @@ impl LyricsTranscriberApp {
                         .child(turning_ring(theme.control_size(16.0), theme.accent_text)),
                 )
             })
-            .when(!compact && self.songs.len() > 1, |element| {
-                element.child(div().flex_1()).child(icon_button(
-                    theme,
-                    IconButton::new("remove-all-songs", Icon::Bin, self.text("remove-all-songs")),
-                    cx.listener(|this, _, _, cx| this.remove_all_songs(cx)),
-                ))
+            .when(self.songs.len() > 1, |element| {
+                element
+                    .when(!compact, |element| element.child(div().flex_1()))
+                    .child(icon_button(
+                        theme,
+                        IconButton::new(
+                            "remove-all-songs",
+                            Icon::Bin,
+                            self.text("remove-all-songs"),
+                        ),
+                        cx.listener(|this, _, _, cx| this.remove_all_songs(cx)),
+                    ))
             })
             .into_any_element()
     }

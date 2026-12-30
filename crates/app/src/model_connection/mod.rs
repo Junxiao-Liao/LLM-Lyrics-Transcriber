@@ -16,9 +16,9 @@ pub(crate) use api_key::ActiveApiKey;
 pub(crate) use connection_test::ConnectionTestState;
 pub(crate) use model_list::ModelListState;
 pub(crate) use model_setup::ModelSetupStep;
-pub(crate) use provider_profiles::RemovedProviderProfile;
+pub(crate) use provider_profiles::{ChosenModel, RemovedProviderProfile};
 
-use lyrics_core::api_provider::AudioModelDescriptor;
+use lyrics_core::api_provider::{ApiProviderPreset, AudioModelDescriptor};
 use std::collections::HashMap;
 use uuid::Uuid;
 
@@ -33,5 +33,6 @@ pub(crate) struct ModelConnectionState {
     pub(crate) connection_test_request_number: u64,
     pub(crate) advanced_details_open: bool,
     pub(crate) setup_step: Option<ModelSetupStep>,
+    pub(crate) models_chosen_before: HashMap<(Uuid, ApiProviderPreset), ChosenModel>,
     pub(crate) removed_profiles: HashMap<u64, RemovedProviderProfile>,
 }

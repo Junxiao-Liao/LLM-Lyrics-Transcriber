@@ -74,11 +74,10 @@ impl LyricsTranscriberApp {
                 ),
             theme,
             true,
-            cx.listener(|this, _, window, cx| {
+            cx.listener(|this, _, _, cx| {
                 this.commit_typed_api_key(cx);
                 this.load_models_when_possible(cx);
                 this.open_menu = Some(OpenMenu::Model);
-                this.focus_model_search(window, cx);
                 cx.notify();
             }),
         );
@@ -88,6 +87,7 @@ impl LyricsTranscriberApp {
             .when(menu_open, |element| {
                 element.child(div().size_0().child(popover(
                     theme,
+                    &self.floating_layer_focus_handle,
                     Anchor::TopLeft,
                     self.model_menu_content(theme, cx),
                     cx.listener(|this, _, window, cx| {

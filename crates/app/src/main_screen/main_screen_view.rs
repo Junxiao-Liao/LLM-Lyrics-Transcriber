@@ -10,11 +10,13 @@ use gpui::{
 
 const NARROWEST_COMFORTABLE_CENTER: f32 = 560.0;
 const NARROWEST_LYRICS_BESIDE_PANEL: f32 = 460.0;
+const NARROWEST_SINGLE_ROW_HEADER: f32 = 560.0;
 const NARROWEST_PLAYER_WITH_VOLUME: f32 = 640.0;
 
 impl Render for LyricsTranscriberApp {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = self.theme(window);
+        self.keep_focus_in_floating_layer(window, cx);
         let screen = match self.active_screen {
             AppScreen::Main => self.main_screen(theme, window, cx),
             AppScreen::Settings => self.settings_screen(theme, cx),
@@ -38,6 +40,7 @@ impl Render for LyricsTranscriberApp {
             }))
             .child(screen)
             .children(self.notification_overlay(theme, cx))
+            .children(self.departure_confirmation(theme, cx))
             .when(cx.has_active_drag(), |element| {
                 element.child(file_drop_highlight(
                     theme,
@@ -87,13 +90,15 @@ impl LyricsTranscriberApp {
             |compact: bool| window_width - panel_width - sidebar_width(theme, compact);
         let compact = self.songs.is_empty()
             || center_width(false) < theme.panel_size(NARROWEST_COMFORTABLE_CENTER);
+        let narrow_header = window_width - sidebar_width(theme, compact)
+            < theme.control_size(NARROWEST_SINGLE_ROW_HEADER);
         let center = div()
             .flex_1()
             .min_w_0()
             .h_full()
             .flex()
             .flex_col()
-            .child(self.song_header(theme, cx));
+            .child(self.song_header(theme, narrow_header, cx));
         let center = if let Some(step) = self.model_connection.setup_step {
             center.child(self.model_setup_view(theme, step, cx))
         } else if self.songs.is_empty() {

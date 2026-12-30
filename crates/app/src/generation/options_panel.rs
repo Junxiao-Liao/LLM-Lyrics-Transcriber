@@ -36,7 +36,6 @@ impl LyricsTranscriberApp {
             .when(timing_selectable, |element| {
                 element.child(self.timing_choice(theme, song, cx))
             })
-            .child(self.reference_lyrics_area(theme, song, cx))
             .when(self.songs.len() > 1, |element| {
                 element.child(button_with_icon(
                     theme,
@@ -48,6 +47,7 @@ impl LyricsTranscriberApp {
                     cx.listener(|this, _, _, cx| this.use_generation_options_for_all_songs(cx)),
                 ))
             })
+            .child(self.reference_lyrics_area(theme, song, cx))
             .when(has_lyrics, |element| {
                 element.child(button_with_icon(
                     theme,
@@ -153,6 +153,7 @@ impl LyricsTranscriberApp {
             .size_0()
             .child(popover(
                 theme,
+                &self.floating_layer_focus_handle,
                 Anchor::TopLeft,
                 content,
                 cx.listener(|this, _, _, cx| {

@@ -8,12 +8,14 @@ use gpui::Context;
 use lyrics_core::output_file_naming::{
     output_file_name_pattern_is_valid, render_output_file_name, render_output_file_stem,
 };
-use lyrics_core::song_queue::{ExportPreferences, SongQueueItem};
+use lyrics_core::song_queue::{ExportPreferences, SongQueueItem, SongQueueStatus};
 use uuid::Uuid;
 
 impl LyricsTranscriberApp {
     pub(crate) fn song_can_be_exported(&self, song: &SongQueueItem) -> bool {
-        !song.status.is_active() && song.editable_lyrics().is_some()
+        let waits_outside_batch =
+            song.status == SongQueueStatus::Queued && !self.song_is_in_running_batch(song.id);
+        (waits_outside_batch || !song.status.is_active()) && song.editable_lyrics().is_some()
     }
 
     pub(crate) fn exportable_songs(&self) -> Vec<&SongQueueItem> {
@@ -32,6 +34,7 @@ impl LyricsTranscriberApp {
 
     pub(crate) fn export_can_start(&self) -> bool {
         !self.work_is_running()
+            && !self.export_folder_picker_open
             && !self.output_file_name_pattern_invalid
             && !self.songs_chosen_for_export().is_empty()
             && self
@@ -140,22 +143,22 @@ impl LyricsTranscriberApp {
         if !self.export_can_start() {
             return;
         }
-        let songs = self
+        let song_ids = self
             .songs_chosen_for_export()
             .into_iter()
-            .cloned()
+            .map(|song| song.id)
             .collect::<Vec<_>>();
         let preferences = self.settings.export_preferences.clone();
         if preferences.needs_output_directory() {
-            self.choose_output_directory_then_export(songs, preferences, cx);
+            self.choose_output_directory_then_export(song_ids, preferences, cx);
         } else {
-            self.run_export(songs, preferences, cx);
+            self.run_export(&song_ids, preferences, cx);
         }
     }
 
     fn choose_output_directory_then_export(
         &mut self,
-        songs: Vec<SongQueueItem>,
+        song_ids: Vec<Uuid>,
         preferences: ExportPreferences,
         cx: &mut Context<Self>,
     ) {
@@ -168,34 +171,48 @@ impl LyricsTranscriberApp {
                 dialog.set_directory(directory)
             })
             .pick_folder();
+        self.export_folder_picker_open = true;
         cx.spawn(async move |this, cx| {
-            if let Some(folder) = dialog.await {
-                let output_directory = Some(folder.path().to_path_buf());
-                let _ = this.update(cx, |app, cx| {
+            let folder = dialog.await;
+            let _ = this.update(cx, |app, cx| {
+                app.export_folder_picker_open = false;
+                cx.notify();
+                if let Some(folder) = folder {
+                    let output_directory = Some(folder.path().to_path_buf());
                     app.change_export_preferences(
                         |preferences| preferences.output_directory = output_directory.clone(),
                         cx,
                     );
                     app.run_export(
-                        songs,
+                        &song_ids,
                         ExportPreferences {
                             output_directory,
                             ..preferences
                         },
                         cx,
                     );
-                });
-            }
+                }
+            });
         })
         .detach();
     }
 
     fn run_export(
         &mut self,
-        songs: Vec<SongQueueItem>,
+        chosen_song_ids: &[Uuid],
         preferences: ExportPreferences,
         cx: &mut Context<Self>,
     ) {
+        self.commit_lyric_line_edit(cx);
+        let songs = self
+            .exportable_songs()
+            .into_iter()
+            .filter(|song| chosen_song_ids.contains(&song.id))
+            .cloned()
+            .collect::<Vec<_>>();
+        if songs.is_empty() && !self.work_is_running() {
+            return;
+        }
         let song_ids = songs.iter().map(|song| song.id).collect::<Vec<_>>();
         let started = !self.work_is_running()
             && self
@@ -203,7 +220,11 @@ impl LyricsTranscriberApp {
                 .start_export(songs, preferences, self.batch_event_sender.clone());
         if started {
             for song_id in &song_ids {
-                self.failed_export_song_ids.remove(song_id);
+                if self.failed_export_song_ids.remove(song_id) {
+                    if let Some(song) = self.song_mut(*song_id) {
+                        song.status = SongQueueStatus::ReadyForReview;
+                    }
+                }
             }
             self.running_batch = Some((BatchKind::Export, song_ids));
         } else {

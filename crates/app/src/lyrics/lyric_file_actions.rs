@@ -35,7 +35,8 @@ impl LyricsTranscriberApp {
                 theme,
                 IconButton::new("save-lyrics-menu", Icon::Copy, self.text("copy-or-save"))
                     .enabled(self.selected_lyrics_are_editable())
-                    .selected(menu_open),
+                    .selected(menu_open)
+                    .tooltip_hidden(menu_open),
                 cx.listener(|this, _, _, cx| {
                     this.open_menu = Some(OpenMenu::SaveLyrics);
                     cx.notify();
@@ -103,6 +104,7 @@ impl LyricsTranscriberApp {
             .into_any_element();
         popover(
             theme,
+            &self.floating_layer_focus_handle,
             Anchor::TopRight,
             content,
             cx.listener(|this, _, _, cx| {

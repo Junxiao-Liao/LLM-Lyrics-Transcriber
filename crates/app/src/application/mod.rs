@@ -1,12 +1,15 @@
 mod background_events;
+mod floating_layer_focus;
 mod keyboard_shortcuts;
 mod text_inputs;
 
 pub(crate) use background_events::BackgroundEvent;
+pub(crate) use floating_layer_focus::FloatingLayer;
 pub(crate) use keyboard_shortcuts::bind_application_shortcuts;
 pub(crate) use text_inputs::ApplicationTextInputs;
 
 use crate::controls::text_input::TextInputEvent;
+use crate::departure::Departure;
 use crate::generation::BatchKind;
 use crate::lyrics::{LyricLineEdit, OffsetScope, TimestampDrag};
 use crate::main_screen::SidePanel;
@@ -18,7 +21,7 @@ use gpui::{Context, FocusHandle, Focusable, ScrollHandle, Window};
 use lyrics_audio::audio_playback::AudioPlaybackHandle;
 use lyrics_core::song_queue::{GenerationTranscriptBlock, SongQueueItem};
 use lyrics_runtime::batch::{BatchEvent, BatchRunnerHandle};
-use lyrics_runtime::updater::AvailableUpdate;
+use lyrics_runtime::updater::{AvailableUpdate, VerifiedUpdateDownload};
 use lyrics_storage::app_paths::AppPaths;
 use lyrics_storage::app_settings::{
     font_scale_multiplier, load_settings, AppSettings, SettingsLoadWarning,
@@ -54,6 +57,9 @@ pub(crate) enum DraggedSlider {
 
 pub struct LyricsTranscriberApp {
     pub(crate) focus_handle: FocusHandle,
+    pub(crate) floating_layer_focus_handle: FocusHandle,
+    pub(crate) focused_floating_layer: Option<FloatingLayer>,
+    pub(crate) focus_before_floating_layer: Option<FocusHandle>,
     pub(crate) paths: AppPaths,
     pub(crate) settings: AppSettings,
     pub(crate) text_inputs: ApplicationTextInputs,
@@ -106,6 +112,7 @@ pub struct LyricsTranscriberApp {
     pub(crate) export_selected_song_ids: HashSet<Uuid>,
     pub(crate) failed_export_song_ids: HashSet<Uuid>,
     pub(crate) output_file_name_pattern_invalid: bool,
+    pub(crate) export_folder_picker_open: bool,
 
     pub(crate) model_connection: ModelConnectionState,
 
@@ -115,6 +122,8 @@ pub struct LyricsTranscriberApp {
     pub(crate) update_download_running: bool,
     pub(crate) update_download_progress: Option<(u64, u64)>,
     pub(crate) update_download_cancelled: Option<Arc<AtomicBool>>,
+    pub(crate) downloaded_update: Option<VerifiedUpdateDownload>,
+    pub(crate) departure_to_confirm: Option<Departure>,
 }
 
 impl LyricsTranscriberApp {
@@ -138,6 +147,9 @@ impl LyricsTranscriberApp {
         forward_events(playback.events.clone(), Self::handle_playback_event, cx);
         let mut app = Self {
             focus_handle: cx.focus_handle(),
+            floating_layer_focus_handle: cx.focus_handle(),
+            focused_floating_layer: None,
+            focus_before_floating_layer: None,
             paths,
             settings,
             text_inputs,
@@ -184,6 +196,7 @@ impl LyricsTranscriberApp {
             export_selected_song_ids: HashSet::new(),
             failed_export_song_ids: HashSet::new(),
             output_file_name_pattern_invalid: false,
+            export_folder_picker_open: false,
             model_connection: ModelConnectionState::default(),
             font_scale_preview_percent: None,
             available_update: None,
@@ -191,6 +204,8 @@ impl LyricsTranscriberApp {
             update_download_running: false,
             update_download_progress: None,
             update_download_cancelled: None,
+            downloaded_update: None,
+            departure_to_confirm: None,
         };
         app.apply_input_theme(cx);
         app.apply_input_placeholders(cx);
@@ -281,6 +296,10 @@ impl LyricsTranscriberApp {
         )
         .detach();
         self.subscribe_to_connection_inputs(window, cx);
+        cx.on_focus_lost(window, |this, window, cx| {
+            this.focus_main_screen(window, cx)
+        })
+        .detach();
     }
 
     fn subscribe_to_connection_inputs(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -289,7 +308,10 @@ impl LyricsTranscriberApp {
             window,
             |this, _, event, window, cx| match event {
                 TextInputEvent::Submitted => this.submit_connection_field(window, cx),
-                TextInputEvent::Cancelled => this.focus_main_screen(window, cx),
+                TextInputEvent::Cancelled => {
+                    this.clear_typed_api_key(cx);
+                    this.focus_main_screen(window, cx);
+                }
                 TextInputEvent::Edited => cx.notify(),
             },
         )
@@ -347,6 +369,14 @@ impl LyricsTranscriberApp {
             .fold(self.text(key).to_string(), |text, (name, value)| {
                 text.replace(&format!("{{{name}}}"), value)
             })
+    }
+
+    pub(crate) fn counted_text(&self, key: &str, count: usize) -> String {
+        let singular_key = format!("{key}-one");
+        self.text_with(
+            if count == 1 { &singular_key } else { key },
+            &[("count", &count.to_string())],
+        )
     }
 
     pub(crate) fn theme(&self, window: &Window) -> Theme {

@@ -3,11 +3,12 @@ use crate::icons::{icon, Icon};
 use crate::theme::Theme;
 use gpui::{
     anchored, deferred, div, point, prelude::*, px, Anchor, AnyElement, App, BoxShadow, ClickEvent,
-    Div, MouseButton, SharedString, Stateful, Window,
+    Div, FocusHandle, MouseButton, SharedString, Stateful, Window,
 };
 
 pub(crate) fn popover(
     theme: Theme,
+    focus_handle: &FocusHandle,
     anchor: Anchor,
     content: AnyElement,
     close: impl Fn(&(), &mut Window, &mut App) + 'static,
@@ -18,6 +19,7 @@ pub(crate) fn popover(
             .snap_to_window_with_margin(px(8.0))
             .child(
                 div()
+                    .track_focus(focus_handle)
                     .occlude()
                     .my_1()
                     .p(px(6.0))

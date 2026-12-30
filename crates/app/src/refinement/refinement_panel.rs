@@ -123,7 +123,7 @@ impl LyricsTranscriberApp {
             .refinement_error
             .as_ref()
             .filter(|(failed_song_id, _)| *failed_song_id == song_id)?;
-        let key_rejected = FailureRemedy::for_message(error) == FailureRemedy::CheckApiKey;
+        let remedy = FailureRemedy::for_message(error);
         Some(
             div()
                 .p_3()
@@ -144,25 +144,11 @@ impl LyricsTranscriberApp {
                         ))
                         .child(body_text(
                             theme,
-                            self.text(if key_rejected {
-                                "api-key-rejected"
-                            } else {
-                                "refinement-failed"
-                            }),
+                            self.text(remedy.message_key("refinement-failed")),
                         )),
                 )
                 .child(caption_text(theme, readable_failure_reason(error)).line_clamp(4))
-                .when(key_rejected, |element| {
-                    element.child(button_with_icon(
-                        theme,
-                        "check-api-key-for-refinement",
-                        Icon::Key,
-                        self.text("check-api-key"),
-                        ButtonTone::Secondary,
-                        true,
-                        cx.listener(|this, _, window, cx| this.edit_api_key(window, cx)),
-                    ))
-                })
+                .children(self.failure_remedy_button(theme, remedy, cx))
                 .into_any_element(),
         )
     }

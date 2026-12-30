@@ -1,5 +1,6 @@
 use crate::application::LyricsTranscriberApp;
 use crate::notifications::{NotificationAction, NotificationKind};
+use crate::songs::song_import::canonical_path;
 use crate::songs::song_title;
 use gpui::Context;
 use lyrics_core::song_queue::{GenerationTranscriptBlock, SongQueueItem, SongQueueStatus};
@@ -95,8 +96,29 @@ impl LyricsTranscriberApp {
         let Some(removed) = self.removed_songs.remove(&notification_id) else {
             return;
         };
+        let mut already_listed_count = 0;
         for removed_song in removed.songs {
             let song_id = removed_song.song.id;
+            let source_path = canonical_path(&removed_song.song.source_path);
+            let same_file = self
+                .songs
+                .iter()
+                .find(|song| canonical_path(&song.source_path) == source_path)
+                .map(|song| (song.id, self.song_can_be_replaced(song)));
+            match same_file {
+                Some((_, false)) => {
+                    already_listed_count += 1;
+                    continue;
+                }
+                Some((listed_song_id, true)) => {
+                    self.songs.retain(|song| song.id != listed_song_id);
+                    self.export_selected_song_ids.remove(&listed_song_id);
+                    if self.selected_song_id == Some(listed_song_id) {
+                        self.selected_song_id = None;
+                    }
+                }
+                None => {}
+            }
             if let Some(transcript) = removed_song.transcript {
                 self.generation_transcripts.insert(song_id, transcript);
             }
@@ -111,10 +133,20 @@ impl LyricsTranscriberApp {
                 removed_song.song,
             );
         }
-        if let Some(song_id) = removed.selected_song_id {
+        let song_to_select = removed
+            .selected_song_id
+            .filter(|song_id| self.song(*song_id).is_some())
+            .or_else(|| self.songs.first().map(|song| song.id))
+            .filter(|_| removed.selected_song_id.is_some() || self.selected_song_id.is_none());
+        if let Some(song_id) = song_to_select {
             self.select_song(song_id, cx);
         }
+        self.report_skipped_files(0, already_listed_count, cx);
         cx.notify();
+    }
+
+    fn song_can_be_replaced(&self, song: &SongQueueItem) -> bool {
+        song.generated_lyrics.is_none() && !self.song_is_in_running_batch(song.id)
     }
 }
 

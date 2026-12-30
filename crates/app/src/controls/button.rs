@@ -150,6 +150,7 @@ pub(crate) struct IconButton {
     pub shortcut: Option<&'static str>,
     pub enabled: bool,
     pub selected: bool,
+    pub tooltip_hidden: bool,
 }
 
 impl IconButton {
@@ -165,6 +166,7 @@ impl IconButton {
             shortcut: None,
             enabled: true,
             selected: false,
+            tooltip_hidden: false,
         }
     }
 
@@ -181,6 +183,13 @@ impl IconButton {
 
     pub(crate) fn selected(self, selected: bool) -> Self {
         Self { selected, ..self }
+    }
+
+    pub(crate) fn tooltip_hidden(self, tooltip_hidden: bool) -> Self {
+        Self {
+            tooltip_hidden,
+            ..self
+        }
     }
 }
 
@@ -208,6 +217,7 @@ pub(crate) fn icon_button(
         })
         .child(icon(button.icon, theme.control_size(18.0), color));
     let element = match button.shortcut {
+        _ if button.tooltip_hidden => element,
         Some(shortcut) => element.tooltip(tooltip_with_shortcut(theme, button.tooltip, shortcut)),
         None => element.tooltip(tooltip(theme, button.tooltip)),
     };

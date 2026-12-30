@@ -270,14 +270,36 @@ fn download_and_verify_update_with_policy(
     })
 }
 
+fn replaces_portable_application(download: &VerifiedUpdateDownload, portable_mode: bool) -> bool {
+    portable_mode && is_portable_archive(&download.file_path)
+}
+
+fn replaces_running_app_image(download: &VerifiedUpdateDownload) -> bool {
+    cfg!(target_os = "linux") && is_running_app_image() && is_app_image(&download.file_path)
+}
+
+fn is_windows_installer(path: &Path) -> bool {
+    cfg!(target_os = "windows")
+        && path.extension().and_then(|extension| extension.to_str()) == Some("exe")
+}
+
+pub fn installation_closes_application(
+    download: &VerifiedUpdateDownload,
+    portable_mode: bool,
+) -> bool {
+    replaces_portable_application(download, portable_mode)
+        || replaces_running_app_image(download)
+        || is_windows_installer(&download.file_path)
+}
+
 pub fn install_verified_update(
     download: &VerifiedUpdateDownload,
     portable_mode: bool,
 ) -> Result<UpdateInstallOutcome> {
-    if portable_mode && is_portable_archive(&download.file_path) {
+    if replaces_portable_application(download, portable_mode) {
         return schedule_portable_replacement(download);
     }
-    if cfg!(target_os = "linux") && is_running_app_image() && is_app_image(&download.file_path) {
+    if replaces_running_app_image(download) {
         return schedule_app_image_replacement(download);
     }
     mark_executable_on_unix(&download.file_path)?;

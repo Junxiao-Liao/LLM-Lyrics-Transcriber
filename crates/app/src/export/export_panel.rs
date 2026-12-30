@@ -141,7 +141,7 @@ impl LyricsTranscriberApp {
                     )
                 }),
             ))
-            .when(!copies && preferences.embed_into_audio, |element| {
+            .when(!copies && !nothing_chosen, |element| {
                 element.child(checkbox(
                     theme,
                     "keep-backup",

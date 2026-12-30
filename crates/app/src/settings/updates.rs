@@ -2,8 +2,8 @@ use crate::application::{BackgroundEvent, LyricsTranscriberApp};
 use crate::notifications::{NotificationAction, NotificationKind};
 use gpui::Context;
 use lyrics_runtime::updater::{
-    check_for_updates, install_verified_update, AvailableUpdate, UpdateInstallOutcome,
-    VerifiedUpdateDownload,
+    check_for_updates, install_verified_update, installation_closes_application, AvailableUpdate,
+    UpdateInstallOutcome, VerifiedUpdateDownload,
 };
 use lyrics_storage::app_paths::StorageMode;
 
@@ -129,23 +129,58 @@ impl LyricsTranscriberApp {
         self.update_download_running = false;
         self.update_download_progress = None;
         self.update_download_cancelled = None;
-        let installation = result.and_then(|download| {
-            install_verified_update(
-                &download,
-                matches!(self.paths.storage_mode, StorageMode::Portable),
-            )
-            .map_err(|error| format!("{}: {error:#}", self.text("install-failed-fallback")))
-        });
+        match result {
+            Ok(download)
+                if installation_closes_application(&download, self.runs_portable())
+                    && self.closing_loses_work() =>
+            {
+                self.downloaded_update = Some(download);
+                self.notify_user(NotificationKind::Success, self.text("update-ready"), cx);
+            }
+            Ok(download) => self.install_downloaded_update(&download, cx),
+            Err(error) => self.report_update_problem(error, cx),
+        }
+    }
+
+    fn runs_portable(&self) -> bool {
+        matches!(self.paths.storage_mode, StorageMode::Portable)
+    }
+
+    pub(crate) fn update_waiting_for_restart(&self) -> Option<&VerifiedUpdateDownload> {
+        self.downloaded_update.as_ref().filter(|download| {
+            self.available_update
+                .as_ref()
+                .is_some_and(|update| update.version == download.version)
+        })
+    }
+
+    pub(crate) fn install_waiting_update(&mut self, cx: &mut Context<Self>) {
+        if let Some(download) = self.downloaded_update.take() {
+            self.install_downloaded_update(&download, cx);
+        }
+    }
+
+    fn report_update_problem(&mut self, error: String, cx: &mut Context<Self>) {
+        self.log_runtime_error(format!("update failed: {error}"), cx);
+        self.notify_user(NotificationKind::Error, error, cx);
+    }
+
+    fn install_downloaded_update(
+        &mut self,
+        download: &VerifiedUpdateDownload,
+        cx: &mut Context<Self>,
+    ) {
+        let closes_application = installation_closes_application(download, self.runs_portable());
+        let installation = install_verified_update(download, self.runs_portable())
+            .map_err(|error| format!("{}: {error:#}", self.text("install-failed-fallback")));
         match installation {
             Ok(UpdateInstallOutcome::InstallerStarted(path)) => {
-                let should_exit_for_installer = cfg!(target_os = "windows")
-                    && path.extension().and_then(|extension| extension.to_str()) == Some("exe");
                 self.notify_user(
                     NotificationKind::Success,
                     format!("{}: {}", self.text("update-ready"), path.display()),
                     cx,
                 );
-                if should_exit_for_installer {
+                if closes_application {
                     cx.quit();
                 }
             }
@@ -166,10 +201,7 @@ impl LyricsTranscriberApp {
                     cx,
                 );
             }
-            Err(error) => {
-                self.log_runtime_error(format!("update failed: {error}"), cx);
-                self.notify_user(NotificationKind::Error, error, cx);
-            }
+            Err(error) => self.report_update_problem(error, cx),
         }
     }
 }

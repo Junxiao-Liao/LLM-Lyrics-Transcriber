@@ -1,7 +1,9 @@
 use super::line_view::LYRICS_MAXIMUM_WIDTH;
 use crate::application::LyricsTranscriberApp;
 use crate::controls::{button_with_icon, notice_bar, ButtonTone, Notice};
-use crate::generation::{partial_lyrics, readable_failure_reason, FailureRemedy};
+use crate::generation::{
+    export_problem_key, partial_lyrics, readable_failure_reason, FailureRemedy,
+};
 use crate::icons::Icon;
 use crate::theme::Theme;
 use gpui::{prelude::*, AnyElement, Context};
@@ -62,7 +64,7 @@ impl LyricsTranscriberApp {
         let remedy = FailureRemedy::for_message(reason);
         let (message_key, buttons) = if export_failed {
             (
-                "export-failed",
+                export_problem_key(reason),
                 vec![button_with_icon(
                     theme,
                     "export-again",
@@ -74,31 +76,11 @@ impl LyricsTranscriberApp {
                 )
                 .into_any_element()],
             )
-        } else if remedy == FailureRemedy::CheckApiKey {
-            (
-                "api-key-rejected",
-                vec![
-                    button_with_icon(
-                        theme,
-                        "check-api-key",
-                        Icon::Key,
-                        self.text("check-api-key"),
-                        ButtonTone::Secondary,
-                        true,
-                        cx.listener(|this, _, window, cx| this.edit_api_key(window, cx)),
-                    )
-                    .into_any_element(),
-                    self.generate_again_button(theme, song, "try-again", cx),
-                ],
-            )
         } else {
             (
-                if remedy == FailureRemedy::CheckConnection {
-                    "provider-unreachable"
-                } else {
-                    "generation-failed"
-                },
+                remedy.message_key("generation-failed"),
                 [
+                    self.failure_remedy_button(theme, remedy, cx),
                     self.use_partial_lyrics_button(theme, song, cx),
                     Some(self.generate_again_button(theme, song, "try-again", cx)),
                 ]
@@ -128,7 +110,7 @@ impl LyricsTranscriberApp {
                 theme,
                 "use-partial-lyrics",
                 Icon::Check,
-                self.text_with("keep-lines", &[("count", &lyrics.lines.len().to_string())]),
+                self.counted_text("keep-lines", lyrics.lines.len()),
                 ButtonTone::Secondary,
                 true,
                 cx.listener(move |this, _, _, cx| this.use_partial_lyrics(song_id, cx)),

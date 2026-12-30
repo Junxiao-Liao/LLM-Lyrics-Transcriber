@@ -79,13 +79,11 @@ impl LyricsTranscriberApp {
                     this.redo_lyric_change(cx);
                 }
             }))
-            .on_action(cx.listener(|_, _: &FocusNextControl, window, cx| {
-                window.focus_next(cx);
-                cx.notify();
+            .on_action(cx.listener(|this, _: &FocusNextControl, window, cx| {
+                this.move_control_focus(true, window, cx)
             }))
-            .on_action(cx.listener(|_, _: &FocusPreviousControl, window, cx| {
-                window.focus_prev(cx);
-                cx.notify();
+            .on_action(cx.listener(|this, _: &FocusPreviousControl, window, cx| {
+                this.move_control_focus(false, window, cx)
             }))
     }
 
@@ -96,6 +94,7 @@ impl LyricsTranscriberApp {
         cx: &mut Context<Self>,
     ) {
         let handled = self.handle_escape_key(event, window, cx)
+            || self.handle_floating_layer_keys(event, window, cx)
             || self.handle_volume_keys(event, cx)
             || self.handle_song_keys(event, window, cx);
         if handled {
@@ -112,6 +111,23 @@ impl LyricsTranscriberApp {
         event.keystroke.key == "escape"
             && !event.keystroke.modifiers.modified()
             && self.dismiss_topmost(window, cx)
+    }
+
+    fn handle_floating_layer_keys(
+        &mut self,
+        event: &KeyDownEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if event.keystroke.modifiers.modified() || !self.floating_layer_has_focus(window, cx) {
+            return false;
+        }
+        match event.keystroke.key.as_str() {
+            "down" => self.move_control_focus(true, window, cx),
+            "up" => self.move_control_focus(false, window, cx),
+            _ => return false,
+        }
+        true
     }
 
     fn handle_volume_keys(&mut self, event: &KeyDownEvent, cx: &mut Context<Self>) -> bool {
@@ -157,6 +173,10 @@ impl LyricsTranscriberApp {
     }
 
     pub(crate) fn dismiss_topmost(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if self.departure_to_confirm.take().is_some() {
+            cx.notify();
+            return true;
+        }
         if self.active_screen != AppScreen::Main {
             if self.open_menu.take().is_none() {
                 self.show_screen(AppScreen::Main, cx);

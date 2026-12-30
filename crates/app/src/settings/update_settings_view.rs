@@ -3,6 +3,7 @@ use crate::controls::{
     body_text, button_with_icon, button_with_id, caption_text, icon_button, section_title,
     setting_row, settings_card, switch, ButtonTone, IconButton,
 };
+use crate::departure::Departure;
 use crate::icons::{icon, turning_ring, Icon};
 use crate::theme::Theme;
 use gpui::{div, prelude::*, px, relative, AnyElement, Context};
@@ -140,6 +141,12 @@ impl LyricsTranscriberApp {
     ) -> AnyElement {
         let release_url = update.release_url.clone();
         let installable = update.asset.is_some();
+        let waiting_for_restart = self.update_waiting_for_restart().is_some();
+        let install_label_key = if waiting_for_restart {
+            "restart-to-update"
+        } else {
+            "download-install"
+        };
         div()
             .flex()
             .flex_wrap()
@@ -149,10 +156,16 @@ impl LyricsTranscriberApp {
                 element.child(button_with_id(
                     theme,
                     "install-update".into(),
-                    self.text("download-install").into(),
+                    self.text(install_label_key).into(),
                     ButtonTone::Primary,
                     !self.update_download_running,
-                    cx.listener(|this, _, _, cx| this.download_available_update(cx)),
+                    cx.listener(move |this, _, _, cx| {
+                        if waiting_for_restart {
+                            this.request_departure(Departure::InstallUpdate, cx)
+                        } else {
+                            this.download_available_update(cx)
+                        }
+                    }),
                 ))
             })
             .child(button_with_icon(

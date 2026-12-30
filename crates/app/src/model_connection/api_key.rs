@@ -63,15 +63,19 @@ impl LyricsTranscriberApp {
         if !self.keep_api_key(&profile, &key, cx) {
             return false;
         }
-        self.text_inputs.api_key.update(cx, |input, _| {
-            input.set_content("");
-            input.set_mask_display(true);
-        });
+        self.clear_typed_api_key(cx);
         self.refresh_active_api_key(cx);
         self.forget_loaded_models();
         self.load_models_when_possible(cx);
         cx.notify();
         true
+    }
+
+    pub(crate) fn clear_typed_api_key(&self, cx: &mut Context<Self>) {
+        self.text_inputs.api_key.update(cx, |input, _| {
+            input.set_content("");
+            input.set_mask_display(true);
+        });
     }
 
     fn keep_api_key(

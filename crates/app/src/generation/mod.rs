@@ -4,7 +4,7 @@ mod options_panel;
 mod problem;
 mod transcript;
 
-pub(crate) use problem::{readable_failure_reason, FailureRemedy};
+pub(crate) use problem::{export_problem_key, readable_failure_reason, FailureRemedy};
 pub(crate) use transcript::{answer_text, reasoning_text};
 
 use crate::application::{BackgroundEvent, LyricsTranscriberApp};
@@ -41,7 +41,8 @@ impl LyricsTranscriberApp {
         let some_songs_have_no_lyrics = self
             .songs
             .iter()
-            .any(|song| self.song_awaits_generation(song));
+            .filter(|song| self.song_can_be_generated_in_batch(song))
+            .any(|song| song.editable_lyrics().is_none());
         self.songs
             .iter()
             .filter(|song| self.song_can_be_generated_in_batch(song))
@@ -140,6 +141,11 @@ impl LyricsTranscriberApp {
         self.running_batch
             .as_ref()
             .is_some_and(|(_, song_ids)| song_ids.contains(&song_id))
+    }
+
+    pub(crate) fn song_is_in_running_export(&self, song_id: Uuid) -> bool {
+        matches!(self.running_batch, Some((BatchKind::Export, _)))
+            && self.song_is_in_running_batch(song_id)
     }
 
     pub(crate) fn song_can_be_stopped(&self, song: &SongQueueItem) -> bool {

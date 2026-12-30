@@ -35,11 +35,11 @@ impl LyricsTranscriberApp {
         pointer_x: f32,
         cx: &mut Context<Self>,
     ) {
-        self.commit_lyric_line_edit(cx);
         self.timestamp_drag = self
-            .selected_lyrics()
+            .line_index_after_closing_edit(line_index, cx)
+            .zip(self.selected_lyrics())
             .filter(|_| self.selected_lyrics_are_editable())
-            .map(|original_lyrics| TimestampDrag {
+            .map(|(line_index, original_lyrics)| TimestampDrag {
                 line_index,
                 original_lyrics,
                 start_x: pointer_x,
@@ -94,6 +94,9 @@ impl LyricsTranscriberApp {
         upwards: bool,
         cx: &mut Context<Self>,
     ) {
+        let Some(line_index) = self.line_index_after_closing_edit(line_index, cx) else {
+            return;
+        };
         let continues_previous_scroll =
             self.last_timestamp_scroll
                 .is_some_and(|(scrolled_line, scrolled_at)| {
