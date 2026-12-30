@@ -1,5 +1,5 @@
 use crate::app_paths::AppPaths;
-use crate::atomic_file::write_bytes_atomically;
+use crate::atomic_file::{read_file_if_present, write_bytes_atomically};
 use crate::localization::UiLanguage;
 use anyhow::{Context, Result};
 use lyrics_core::api_provider::ApiProviderProfile;
@@ -138,11 +138,15 @@ pub struct LoadedSettings {
 
 pub fn load_settings(paths: &AppPaths) -> LoadedSettings {
     let settings_path = paths.settings_file();
-    let Ok(bytes) = std::fs::read(&settings_path) else {
-        return LoadedSettings {
-            settings: AppSettings::default(),
-            warning: None,
-        };
+    let bytes = match read_file_if_present(&settings_path) {
+        Ok(Some(bytes)) => bytes,
+        Ok(None) => {
+            return LoadedSettings {
+                settings: AppSettings::default(),
+                warning: None,
+            }
+        }
+        Err(error) => return preserve_unreadable_settings(&settings_path, &format!("{error:#}")),
     };
     let parsed = serde_json::from_slice::<serde_json::Value>(&bytes)
         .map_err(|error| format!("settings JSON could not be parsed: {error}"));
@@ -309,6 +313,8 @@ fn preserve_unreadable_settings(settings_path: &PathBuf, message: &str) -> Loade
     let backup_name = format!("settings.corrupt-{timestamp_milliseconds}.json");
     let backup_path = settings_path.with_file_name(backup_name);
     let corrupt_backup_path = std::fs::copy(settings_path, &backup_path)
+        .map(|_| ())
+        .or_else(|_| std::fs::rename(settings_path, &backup_path))
         .ok()
         .map(|_| backup_path);
     LoadedSettings {

@@ -2,7 +2,7 @@ use crate::app_paths::{AppPaths, StorageMode};
 use crate::encrypted_vault::{
     delete_secret, load_secret, masked_api_key_fingerprint, store_secret,
 };
-use anyhow::{Context, Result};
+use anyhow::{bail, Context, Result};
 use uuid::Uuid;
 
 const SERVICE_NAME: &str = "lyrics-generator";
@@ -34,6 +34,9 @@ pub fn store_profile_api_key(
     }
     if !SYSTEM_KEYCHAIN_SURVIVES_RESTART {
         let saved = store_in_encrypted_vault(paths, profile_id, api_key)?;
+        if load_secret(paths, profile_id)?.as_deref() != Some(api_key) {
+            bail!("the saved API key could not be read back");
+        }
         if let Ok(entry) = keychain_entry(profile_id) {
             let _ = entry.delete_credential();
         }
@@ -58,6 +61,13 @@ pub fn load_profile_api_key(
     paths: &AppPaths,
     profile_id: Uuid,
 ) -> Result<Option<(String, SecretStorageBackend)>> {
+    let vault_secret = load_secret(paths, profile_id)
+        .map(|secret| secret.map(|secret| (secret, SecretStorageBackend::EncryptedLocalVault)));
+    let vault_is_preferred =
+        !SYSTEM_KEYCHAIN_SURVIVES_RESTART || matches!(paths.storage_mode, StorageMode::Portable);
+    if vault_is_preferred && matches!(vault_secret, Ok(Some(_))) {
+        return vault_secret;
+    }
     if !matches!(paths.storage_mode, StorageMode::Portable) {
         if let Ok(entry) = keychain_entry(profile_id) {
             match entry.get_password() {
@@ -77,8 +87,7 @@ pub fn load_profile_api_key(
             }
         }
     }
-    Ok(load_secret(paths, profile_id)?
-        .map(|secret| (secret, SecretStorageBackend::EncryptedLocalVault)))
+    vault_secret
 }
 
 pub fn delete_profile_api_key(paths: &AppPaths, profile_id: Uuid) -> Result<()> {

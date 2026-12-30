@@ -1,5 +1,5 @@
 use crate::app_paths::AppPaths;
-use crate::atomic_file::{replace_file_atomically, temporary_neighbor_path};
+use crate::atomic_file::{read_file_if_present, replace_file_atomically, temporary_neighbor_path};
 use anyhow::{bail, Context, Result};
 use base64::Engine;
 use chacha20poly1305::aead::{Aead, KeyInit, Payload};
@@ -63,7 +63,10 @@ pub fn store_secret(paths: &AppPaths, profile_id: Uuid, secret: &str) -> Result<
         bail!("cannot store an empty API key");
     }
     let mut vault = load_vault(paths)?.unwrap_or_else(new_vault);
-    let master_key = load_or_create_master_key(paths)?;
+    let master_key = match load_master_key(paths)? {
+        Some(master_key) => master_key,
+        None => create_master_key(paths)?,
+    };
     let encryption_key = derive_encryption_key(&master_key, &vault_salt(&vault)?)?;
     let cipher = XChaCha20Poly1305::new_from_slice(&encryption_key)
         .context("failed to initialize secret vault cipher")?;
@@ -108,7 +111,7 @@ pub fn load_secret(paths: &AppPaths, profile_id: Uuid) -> Result<Option<String>>
     let ciphertext = base64::engine::general_purpose::STANDARD
         .decode(&entry.ciphertext_base64)
         .context("secret vault ciphertext is not valid base64")?;
-    let master_key = load_or_create_master_key(paths)?;
+    let master_key = load_master_key(paths)?.context("secret vault master key is missing")?;
     let encryption_key = derive_encryption_key(&master_key, &vault_salt(&vault)?)?;
     let cipher = XChaCha20Poly1305::new_from_slice(&encryption_key)
         .context("failed to initialize secret vault cipher")?;
@@ -158,7 +161,7 @@ fn new_vault() -> SecretVaultFile {
 
 fn load_vault(paths: &AppPaths) -> Result<Option<SecretVaultFile>> {
     let path = vault_file_path(paths);
-    let Ok(bytes) = std::fs::read(&path) else {
+    let Some(bytes) = read_file_if_present(&path)? else {
         return Ok(None);
     };
     let vault: SecretVaultFile = serde_json::from_slice(&bytes)
@@ -184,21 +187,25 @@ fn vault_salt(vault: &SecretVaultFile) -> Result<Vec<u8>> {
     Ok(salt)
 }
 
-fn load_or_create_master_key(paths: &AppPaths) -> Result<Zeroizing<Vec<u8>>> {
-    let path = vault_key_file_path(paths);
-    if let Ok(encoded) = std::fs::read_to_string(&path) {
-        let bytes = base64::engine::general_purpose::STANDARD
-            .decode(encoded.trim())
-            .context("secret vault master key is not valid base64")?;
-        if bytes.len() != 32 {
-            bail!("secret vault master key has an invalid length");
-        }
-        return Ok(Zeroizing::new(bytes));
+fn load_master_key(paths: &AppPaths) -> Result<Option<Zeroizing<Vec<u8>>>> {
+    let Some(encoded) = read_file_if_present(&vault_key_file_path(paths))?.map(Zeroizing::new)
+    else {
+        return Ok(None);
+    };
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(encoded.trim_ascii())
+        .context("secret vault master key is not valid base64")?;
+    if bytes.len() != 32 {
+        bail!("secret vault master key has an invalid length");
     }
+    Ok(Some(Zeroizing::new(bytes)))
+}
+
+fn create_master_key(paths: &AppPaths) -> Result<Zeroizing<Vec<u8>>> {
     let mut key = Zeroizing::new(vec![0_u8; 32]);
     OsRng.fill_bytes(key.as_mut_slice());
     let encoded = base64::engine::general_purpose::STANDARD.encode(key.as_slice());
-    write_secret_bytes_atomically(&path, encoded.as_bytes())?;
+    write_secret_bytes_atomically(&vault_key_file_path(paths), encoded.as_bytes())?;
     Ok(key)
 }
 

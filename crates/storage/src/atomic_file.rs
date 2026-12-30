@@ -5,11 +5,15 @@ use std::path::{Path, PathBuf};
 use uuid::Uuid;
 
 pub fn temporary_neighbor_path(target: &Path, label: &str) -> PathBuf {
-    let file_name = target
-        .file_name()
-        .and_then(|name| name.to_str())
-        .unwrap_or("file");
-    target.with_file_name(format!(".{file_name}.{label}-{}.tmp", Uuid::new_v4()))
+    target.with_file_name(format!(".{label}-{}.tmp", Uuid::new_v4()))
+}
+
+pub fn read_file_if_present(path: &Path) -> Result<Option<Vec<u8>>> {
+    match std::fs::read(path) {
+        Ok(bytes) => Ok(Some(bytes)),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(error).with_context(|| format!("failed to read {}", path.display())),
+    }
 }
 
 pub fn write_bytes_atomically(path: &Path, bytes: &[u8]) -> Result<()> {
