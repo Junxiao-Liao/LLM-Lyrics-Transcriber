@@ -1,0 +1,117 @@
+:root {
+  --md-text-font-family: system-ui, -apple-system, "Segoe UI", "Noto Sans", sans-serif;
+  --md-code-font-family: ui-monospace, "SF Mono", Consolas, "Noto Sans Mono", monospace;
+}
+
+[data-md-color-scheme="default"] {
+  --md-primary-fg-color: #8a5200;
+  --md-accent-fg-color: #6b3f00;
+  --md-accent-fg-color--transparent: #8a52001a;
+  --md-typeset-a-color: #8a5200;
+  --lyric-surface: #faf7f2;
+  --lyric-border: #e7dfd2;
+  --lyric-current: #f6e6c9;
+  --lyric-button-text: #ffffff;
+}
+
+[data-md-color-scheme="slate"] {
+  --md-hue: 35;
+  --md-primary-fg-color: #f0b458;
+  --md-accent-fg-color: #ffd08a;
+  --md-accent-fg-color--transparent: #f0b4581a;
+  --md-typeset-a-color: #f0b458;
+  --lyric-surface: #1e1b17;
+  --lyric-border: #39332b;
+  --lyric-current: #433319;
+  --lyric-button-text: #1c1508;
+}
+
+.md-typeset .home-opening {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 2.4rem;
+  align-items: center;
+  margin: 1.6rem 0 3.2rem;
+}
+
+.md-typeset .home-opening h1 {
+  margin: 0 0 0.8rem;
+  font-size: 2.1rem;
+  font-weight: 700;
+  line-height: 1.12;
+  letter-spacing: -0.03em;
+  text-wrap: balance;
+}
+
+.md-typeset .home-opening h1 .headerlink {
+  display: none;
+}
+
+.md-typeset .home-opening p {
+  font-size: 0.9rem;
+}
+
+.md-typeset .home-opening .md-button {
+  margin: 0.4rem 0.4rem 0 0;
+  border-radius: 0.5rem;
+}
+
+.md-typeset .home-opening .md-button:not(.md-button--primary) {
+  color: var(--md-default-fg-color);
+}
+
+.md-typeset .md-button--primary,
+.md-typeset .md-button--primary:is(:hover, :focus) {
+  color: var(--lyric-button-text);
+}
+
+.md-typeset .lyric-example {
+  padding: 1rem;
+  border: 1px solid var(--lyric-border);
+  border-radius: 0.6rem;
+  background: var(--lyric-surface);
+}
+
+.md-typeset .lyric-example ol {
+  display: block;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.md-typeset .lyric-example ol li {
+  display: flex;
+  gap: 0.8rem;
+  align-items: baseline;
+  margin: 0;
+  padding: 0.45rem 0.6rem;
+  border-radius: 0.4rem;
+}
+
+.md-typeset .lyric-example time {
+  font-family: var(--md-code-font-family);
+  font-size: 0.65rem;
+  font-variant-numeric: tabular-nums;
+  opacity: 0.8;
+}
+
+.md-typeset .lyric-example .current-line {
+  background: var(--lyric-current);
+  font-weight: 600;
+}
+
+.md-typeset .grid.cards {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr));
+}
+
+.md-typeset .grid.cards > :is(ul, ol) > li {
+  border-radius: 0.6rem;
+}
+
+@media screen and (max-width: 48rem) {
+  .md-typeset .home-opening {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 1.6rem;
+    margin-top: 0.4rem;
+  }
+}
