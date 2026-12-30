@@ -16,7 +16,7 @@ The app shows these steps the first time you open it.
 
 You can choose **Skip** and come back later. To change anything, open **Settings** with the gear at the bottom left. Changes are saved as you make them.
 
-![The settings screen, with Google Gemini chosen, a saved key and a model](images/settings.png)
+![The settings screen, with OpenRouter chosen, the price of the model and its thinking effort](images/settings.png)
 
 !!! warning "Keep your key private"
 
